@@ -89,11 +89,11 @@ import com.nuvio.app.core.i18n.localizedEpisodeTitle
 private val ContinueWatchingStatusBadgeShape = RoundedCornerShape(4.dp)
 private val ContinueWatchingNewEpisodeBadgeColor = Color(0xFF1D4ED8)
 private val ContinueWatchingNewSeasonBadgeColor = Color(0xFFB45309)
-private const val ContinueWatchingLandscapeCardScale = 1.2f
 internal val HomeContinueWatchingSectionBottomPadding = 12.dp
 
+// Matches the landscape catalog poster size so CW cards track the poster size setting.
 internal fun continueWatchingLandscapeCardWidth(basePosterWidthDp: Int): Dp =
-    (landscapePosterWidth(basePosterWidthDp).value * ContinueWatchingLandscapeCardScale).dp
+    landscapePosterWidth(basePosterWidthDp)
 
 internal fun continueWatchingLandscapeCardHeight(basePosterWidthDp: Int): Dp =
     landscapePosterHeightForWidth(continueWatchingLandscapeCardWidth(basePosterWidthDp))
@@ -378,7 +378,8 @@ private fun HomeContinueWatchingSectionContent(
             rowContentPadding = PaddingValues(horizontal = sectionPadding),
             useGutterLayout = useGutterLayout,
             showRowNavigationControls = true,
-            itemSpacing = layout.itemGap,
+            // Card/Poster styles mirror catalog poster rows, which use the shelf default gap.
+            itemSpacing = if (style == ContinueWatchingSectionStyle.Wide) layout.itemGap else 10.dp,
             key = { entry -> entry.key },
             animatePlacement = true,
             state = listState,
