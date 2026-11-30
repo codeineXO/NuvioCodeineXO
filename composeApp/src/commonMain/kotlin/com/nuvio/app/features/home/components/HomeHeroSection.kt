@@ -1,4 +1,6 @@
 package com.nuvio.app.features.home.components
+import com.nuvio.app.core.ui.TrailerVolumeControl
+import com.nuvio.app.core.ui.TrailerVolumeGesture
 import com.nuvio.app.core.ui.rememberTitleLogosEnabled
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.navigationMotionDuration
@@ -45,8 +47,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -519,37 +519,6 @@ private object HomeHeroTrailerSources {
 }
 
 @Composable
-private fun HomeHeroTrailerMuteButton(
-    muted: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onToggle,
-        modifier = modifier.size(48.dp),
-        shape = CircleShape,
-        color = colorScheme.surfaceVariant.copy(alpha = 0.82f),
-        contentColor = colorScheme.onSurface,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (muted) {
-                    Icons.AutoMirrored.Rounded.VolumeOff
-                } else {
-                    Icons.AutoMirrored.Rounded.VolumeUp
-                },
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun HeroContentLayers(
     items: List<MetaPreview>,
     pagerState: PagerState,
@@ -897,9 +866,9 @@ private fun DesktopHomeHeroFrame(
 
             if (heroTrailerPlaying) {
                 // Above the page dots: the top right holds the home layout and fullscreen pill.
-                HomeHeroTrailerMuteButton(
+                TrailerVolumeControl(
                     muted = heroTrailerMuted,
-                    onToggle = { heroTrailerMuted = !heroTrailerMuted },
+                    onMutedChange = { heroTrailerMuted = it },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(
@@ -1646,6 +1615,8 @@ private fun Modifier.homeHeroPagerGesture(
                     totalDy += delta.y
 
                     if (!dragging) {
+                        // A child slider (trailer volume) owns this drag; never page the hero under it.
+                        if (TrailerVolumeGesture.active) break
                         val horizontalDrag =
                             abs(totalDx) > viewConfiguration.touchSlop && abs(totalDx) > abs(totalDy)
                         val verticalDrag =

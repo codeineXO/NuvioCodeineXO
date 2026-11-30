@@ -3,10 +3,12 @@ package com.nuvio.app.features.home.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -29,6 +31,7 @@ internal fun HomePosterHoverTrailer(
     startPositionSeconds: Int,
     modifier: Modifier = Modifier,
     onFinished: () -> Unit = {},
+    onPlayingChange: (Boolean) -> Unit = {},
 ) {
     var trailerReady by remember(playbackSource?.videoUrl, playbackSource?.audioUrl) { mutableStateOf(false) }
     var trailerFinished by remember(playbackSource?.videoUrl, playbackSource?.audioUrl) { mutableStateOf(false) }
@@ -40,6 +43,11 @@ internal fun HomePosterHoverTrailer(
         animationSpec = tween(durationMillis = HoverTrailerFadeDurationMillis),
         label = "poster_hover_trailer_alpha",
     )
+
+    val playing = trailerReady && !trailerFinished && playbackSource != null
+    val latestOnPlayingChange by rememberUpdatedState(onPlayingChange)
+    LaunchedEffect(playing) { latestOnPlayingChange(playing) }
+    DisposableEffect(Unit) { onDispose { latestOnPlayingChange(false) } }
 
     LaunchedEffect(trailerFinished, playbackSource) {
         if (trailerFinished && playbackSource != null) {

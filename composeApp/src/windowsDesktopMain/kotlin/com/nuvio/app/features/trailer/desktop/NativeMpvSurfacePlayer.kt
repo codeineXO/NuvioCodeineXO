@@ -41,6 +41,7 @@ internal class NativeMpvSurfacePlayer(
     private val startPositionMillis: Long,
     playWhenReady: Boolean,
     initialMuted: Boolean,
+    initialVolume: Float,
     private val fillFrame: Boolean,
     private val scope: CoroutineScope,
     private val onReady: () -> Unit,
@@ -54,6 +55,7 @@ internal class NativeMpvSurfacePlayer(
     @Volatile private var disposed = false
     @Volatile private var paused = !playWhenReady
     @Volatile private var muted = initialMuted
+    @Volatile private var volume = mpvVolume(initialVolume)
     @Volatile private var requestedSize = 0L
     @Volatile private var frontBuffer: FrameBuffer? = null
 
@@ -82,6 +84,10 @@ internal class NativeMpvSurfacePlayer(
 
     fun setMuted(muted: Boolean) {
         this.muted = muted
+    }
+
+    fun setVolume(volume: Float) {
+        this.volume = mpvVolume(volume)
     }
 
     fun dispose() {
@@ -130,7 +136,7 @@ internal class NativeMpvSurfacePlayer(
         option("audio-display", "no")
         option("keep-open", "yes")
         option("loop-file", "no")
-        option("volume", "100")
+        option("volume", volume.toString())
         option("mute", if (muted) "yes" else "no")
         option("pause", if (paused) "yes" else "no")
         option("panscan", if (fillFrame) "1.0" else "0.0")
@@ -167,6 +173,7 @@ internal class NativeMpvSurfacePlayer(
         var backIndex = 0
         var appliedPaused = paused
         var appliedMuted = muted
+        var appliedVolume = volume
         var ready = false
         var ended = false
         val startedAt = System.nanoTime()
@@ -192,6 +199,10 @@ internal class NativeMpvSurfacePlayer(
             if (muted != appliedMuted) {
                 appliedMuted = muted
                 api.mpv_set_property_string(mpv, "mute", if (appliedMuted) "yes" else "no")
+            }
+            if (volume != appliedVolume) {
+                appliedVolume = volume
+                api.mpv_set_property_string(mpv, "volume", appliedVolume.toString())
             }
 
             val size = requestedSize
@@ -309,6 +320,8 @@ internal class NativeMpvSurfacePlayer(
     private companion object {
         /** sizeof(mpv_render_param) on 64-bit Windows: a 4-byte type, padding, then an 8-byte pointer. */
         const val RenderParamSize = 16L
+
+        fun mpvVolume(volume: Float): Int = (volume.coerceIn(0f, 1f) * 100f).roundToInt()
 
         fun nativeString(value: String): Memory {
             val bytes = value.toByteArray(Charsets.US_ASCII)

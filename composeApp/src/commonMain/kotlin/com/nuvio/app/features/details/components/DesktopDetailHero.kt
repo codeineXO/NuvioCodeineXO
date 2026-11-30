@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details.components
 
 import com.nuvio.app.core.ui.titleLogoOrNull
+import com.nuvio.app.core.ui.TrailerVolumeControl
 import com.nuvio.app.core.ui.remoteNavigationTarget
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,11 +26,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -37,7 +35,6 @@ import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -444,37 +441,19 @@ fun DesktopDetailHero(
         }
 
         if (heroTrailerSourceUrl != null) {
-            Surface(
-                onClick = onHeroTrailerMuteToggle,
+            TrailerVolumeControl(
+                muted = heroTrailerMuted,
+                onMutedChange = { if (it != heroTrailerMuted) onHeroTrailerMuteToggle() },
                 enabled = heroTrailerReady,
-                modifier = (Modifier
+                modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(
                         top = if (compact) space.s16 else space.s32,
                         end = actionHorizontalInset,
                     )
-                    .size(48.dp)
-                    .graphicsLayer { alpha = trailerAlpha }).remoteNavigationTarget(shape = CircleShape),
-                shape = CircleShape,
-                color = colorScheme.surfaceVariant.copy(alpha = 0.82f),
-                contentColor = colorScheme.onSurface,
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (heroTrailerMuted) {
-                            Icons.AutoMirrored.Rounded.VolumeOff
-                        } else {
-                            Icons.AutoMirrored.Rounded.VolumeUp
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
+                    .graphicsLayer { alpha = trailerAlpha },
+            )
         }
 
     }

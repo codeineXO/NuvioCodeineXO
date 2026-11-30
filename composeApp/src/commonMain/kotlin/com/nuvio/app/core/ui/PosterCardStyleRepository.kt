@@ -20,6 +20,7 @@ internal const val DefaultHoverPreviewTrailerStartSeconds = 0
 internal const val MinHoverPreviewTrailerStartSeconds = 0
 internal const val MaxHoverPreviewTrailerStartSeconds = 5
 internal const val HoverPreviewTrailerStartStepSeconds = 1
+internal const val DefaultTrailerVolume = 1f
 
 /** Whether titles show as their logo artwork or as plain text. */
 enum class TitleDisplayMode {
@@ -55,6 +56,7 @@ private data class StoredPosterCardStylePreferences(
     val hoverPreviewTrailerSoundEnabled: Boolean = false,
     val hoverPreviewTrailerStartSeconds: Int = DefaultHoverPreviewTrailerStartSeconds,
     val homeHeroTrailerEnabled: Boolean = false,
+    val trailerVolume: Float = DefaultTrailerVolume,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: String = AnimatedArtworkMode.Always.name,
     val titleDisplayMode: String = TitleDisplayMode.Logo.name,
@@ -74,6 +76,7 @@ data class PosterCardStyleUiState(
     val hoverPreviewTrailerSoundEnabled: Boolean = false,
     val hoverPreviewTrailerStartSeconds: Int = DefaultHoverPreviewTrailerStartSeconds,
     val homeHeroTrailerEnabled: Boolean = false,
+    val trailerVolume: Float = DefaultTrailerVolume,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: AnimatedArtworkMode = AnimatedArtworkMode.Always,
     val titleDisplayMode: TitleDisplayMode = TitleDisplayMode.Logo,
@@ -187,6 +190,16 @@ object PosterCardStyleRepository {
         persist()
     }
 
+    /** Trailer volume (0..1) shared by every trailer surface; drags update memory and persist once on release. */
+    fun setTrailerVolume(volume: Float, persist: Boolean = true) {
+        ensureLoaded()
+        val normalized = volume.coerceIn(0f, 1f)
+        if (_uiState.value.trailerVolume != normalized) {
+            _uiState.value = _uiState.value.copy(trailerVolume = normalized)
+        }
+        if (persist) persist()
+    }
+
     fun setHoverPreviewTrailerStartSeconds(startSeconds: Int) {
         ensureLoaded()
         val normalizedStartSeconds = normalizeHoverPreviewTrailerStartSeconds(startSeconds)
@@ -227,6 +240,7 @@ object PosterCardStyleRepository {
             hoverPreviewTrailerSoundEnabled = _uiState.value.hoverPreviewTrailerSoundEnabled,
             hoverPreviewTrailerStartSeconds = _uiState.value.hoverPreviewTrailerStartSeconds,
             homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
+            trailerVolume = _uiState.value.trailerVolume,
             animatedArtworkMode = _uiState.value.animatedArtworkMode,
             titleDisplayMode = _uiState.value.titleDisplayMode,
         )
@@ -270,6 +284,7 @@ object PosterCardStyleRepository {
                     stored.hoverPreviewTrailerStartSeconds,
                 ),
                 homeHeroTrailerEnabled = stored.homeHeroTrailerEnabled,
+                trailerVolume = stored.trailerVolume.coerceIn(0f, 1f),
                 alwaysShowLandscapeClearlogo = stored.alwaysShowLandscapeClearlogo,
                 animatedArtworkMode = AnimatedArtworkMode.entries
                     .firstOrNull { it.name == stored.animatedArtworkMode }
@@ -300,6 +315,7 @@ object PosterCardStyleRepository {
                     hoverPreviewTrailerSoundEnabled = _uiState.value.hoverPreviewTrailerSoundEnabled,
                     hoverPreviewTrailerStartSeconds = _uiState.value.hoverPreviewTrailerStartSeconds,
                     homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
+                    trailerVolume = _uiState.value.trailerVolume,
                     alwaysShowLandscapeClearlogo = _uiState.value.alwaysShowLandscapeClearlogo,
                     animatedArtworkMode = _uiState.value.animatedArtworkMode.name,
                     titleDisplayMode = _uiState.value.titleDisplayMode.name,

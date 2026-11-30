@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.trailer.desktop.NativeMpvSurfacePlayer
 import kotlin.math.roundToInt
 
@@ -63,6 +64,7 @@ private fun WindowsMpvTrailerPlayerSession(
     onError: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val volume = rememberPosterCardStyleUiState().trailerVolume
     val latestOnReady = rememberUpdatedState(onReady)
     val latestOnEnded = rememberUpdatedState(onEnded)
     val latestOnError = rememberUpdatedState(onError)
@@ -74,6 +76,7 @@ private fun WindowsMpvTrailerPlayerSession(
             startPositionMillis = startPositionMillis,
             playWhenReady = playWhenReady,
             initialMuted = muted,
+            initialVolume = volume,
             fillFrame = fillFrame,
             scope = coroutineScope,
             onReady = { latestOnReady.value() },
@@ -94,6 +97,10 @@ private fun WindowsMpvTrailerPlayerSession(
 
     LaunchedEffect(player, muted) {
         player.setMuted(muted)
+    }
+
+    LaunchedEffect(player, volume) {
+        player.setVolume(volume)
     }
 
     val surfaceAlpha by animateFloatAsState(

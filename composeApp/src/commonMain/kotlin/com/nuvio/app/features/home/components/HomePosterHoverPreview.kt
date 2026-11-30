@@ -93,7 +93,10 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.extractReleaseYearForDisplay
 import com.nuvio.app.core.ui.NuvioAsyncImage
-import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
+import com.nuvio.app.core.ui.PosterCardStyleRepository
+import com.nuvio.app.core.ui.TrailerVolumeControl
+import androidx.compose.foundation.layout.Row
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.ActionMenuCoordinator
 import com.nuvio.app.core.ui.ActionMenuSource
@@ -397,6 +400,7 @@ private fun HomePosterPreviewCard(
     val artworkUrl = listOf(item.banner, item.landscapePoster, item.poster)
         .firstOrNull { !it.isNullOrBlank() }
     val glow = rememberArtworkGlowState(artworkUrl)
+    var trailerPlaying by remember(item.type, item.id) { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -431,6 +435,7 @@ private fun HomePosterPreviewCard(
                 soundEnabled = trailerSoundEnabled,
                 startPositionSeconds = trailerStartSeconds,
                 modifier = Modifier.matchParentSize(),
+                onPlayingChange = { trailerPlaying = it },
             )
         }
         Box(
@@ -495,7 +500,21 @@ private fun HomePosterPreviewCard(
                 }
             }
         }
-        NuvioPosterWatchedOverlay(isWatched = isWatched, padding = NuvioTokens.Space.s10)
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(NuvioTokens.Space.s10),
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (trailerEnabled && trailerPlaying) {
+                TrailerVolumeControl(
+                    muted = !trailerSoundEnabled,
+                    onMutedChange = { muted -> PosterCardStyleRepository.setHoverPreviewTrailerSoundEnabled(!muted) },
+                )
+            }
+            NuvioAnimatedWatchedBadge(isVisible = isWatched)
+        }
     }
 }
 
