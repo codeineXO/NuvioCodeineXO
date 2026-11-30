@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pCacheClearResult
 import com.nuvio.app.features.p2p.P2pCacheSize
+import com.nuvio.app.features.p2p.availableP2pCacheSizes
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
@@ -149,9 +150,10 @@ internal fun PlaybackP2pSettings(
     if (showP2pCacheSizeDialog) {
         SettingsChoiceDialog(
             title = stringResource(Res.string.settings_p2p_cache_size_title),
-            options = P2pCacheSize.entries,
+            options = availableP2pCacheSizes,
             selected = p2pSettings.cacheSize,
             label = { p2pCacheSizeLabel(it) },
+            description = { p2pCacheSizeDescription(it) },
             onSelect = { size ->
                 P2pSettingsRepository.setCacheSize(size)
                 p2pCacheClearResult = null
@@ -181,12 +183,19 @@ private fun p2pProfileLabel(profile: P2pTorrentProfile): String = when (profile)
 
 @Composable
 private fun p2pCacheSizeLabel(size: P2pCacheSize): String = when (size) {
+    P2pCacheSize.MEMORY_ONLY -> stringResource(Res.string.settings_p2p_cache_memory_only)
     P2pCacheSize.NONE -> stringResource(Res.string.settings_p2p_cache_none)
     P2pCacheSize.GB_2 -> stringResource(Res.string.settings_p2p_cache_2_gb)
     P2pCacheSize.GB_5 -> stringResource(Res.string.settings_p2p_cache_5_gb)
     P2pCacheSize.GB_10 -> stringResource(Res.string.settings_p2p_cache_10_gb)
     P2pCacheSize.GB_20 -> stringResource(Res.string.settings_p2p_cache_20_gb)
     P2pCacheSize.GB_50 -> stringResource(Res.string.settings_p2p_cache_50_gb)
+}
+
+@Composable
+private fun p2pCacheSizeDescription(size: P2pCacheSize): String? = when (size) {
+    P2pCacheSize.MEMORY_ONLY -> stringResource(Res.string.settings_p2p_cache_memory_only_description)
+    else -> null
 }
 
 private fun formatP2pCacheBytes(bytes: Long): String {

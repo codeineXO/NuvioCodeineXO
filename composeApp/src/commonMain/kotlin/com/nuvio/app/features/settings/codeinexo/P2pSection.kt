@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.p2p.P2pCacheClearResult
 import com.nuvio.app.features.p2p.P2pCacheSize
+import com.nuvio.app.features.p2p.availableP2pCacheSizes
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
@@ -81,6 +82,7 @@ internal fun P2pSection(isTablet: Boolean) {
             SettingsNavigationRow(
                 title = stringResource(Res.string.settings_p2p_cache_size_title),
                 description = when (p2pSettings.cacheSize) {
+                    P2pCacheSize.MEMORY_ONLY -> stringResource(Res.string.settings_p2p_cache_memory_only)
                     P2pCacheSize.NONE -> stringResource(Res.string.settings_p2p_cache_none)
                     P2pCacheSize.GB_2 -> stringResource(Res.string.settings_p2p_cache_2_gb)
                     P2pCacheSize.GB_5 -> stringResource(Res.string.settings_p2p_cache_5_gb)
@@ -183,10 +185,11 @@ internal fun P2pSection(isTablet: Boolean) {
     if (showP2pCacheSizeDialog) {
         IosEnumSelectionDialog(
             title = stringResource(Res.string.settings_p2p_cache_size_title),
-            options = P2pCacheSize.entries,
+            options = availableP2pCacheSizes,
             selected = p2pSettings.cacheSize,
             label = { size ->
                 when (size) {
+                    P2pCacheSize.MEMORY_ONLY -> stringResource(Res.string.settings_p2p_cache_memory_only)
                     P2pCacheSize.NONE -> stringResource(Res.string.settings_p2p_cache_none)
                     P2pCacheSize.GB_2 -> stringResource(Res.string.settings_p2p_cache_2_gb)
                     P2pCacheSize.GB_5 -> stringResource(Res.string.settings_p2p_cache_5_gb)

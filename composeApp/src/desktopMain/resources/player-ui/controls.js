@@ -187,6 +187,7 @@ const audioTrackList = document.getElementById("audioTrackList");
 const audioNightModeToggle = document.getElementById("audioNightModeToggle");
 const subtitleTrackList = document.getElementById("subtitleTrackList");
 const subtitlePanelTitle = document.getElementById("subtitlePanelTitle");
+const subtitleSyncStatus = document.getElementById("subtitleSyncStatus");
 const subtitleLanguageRailTitle = document.getElementById("subtitleLanguageRailTitle");
 const subtitleOptionsRailTitle = document.getElementById("subtitleOptionsRailTitle");
 const subtitleStyleRail = document.getElementById("subtitleStyleRail");
@@ -3377,6 +3378,9 @@ const renderSubtitleModal = () => {
     subtitleTabCustomizationBtn.textContent = state.subtitleCustomizationTabLabel || "Customization";
   }
   renderSubtitleSelectionRails();
+  subtitleSyncStatus.hidden = !state.subtitleSyncState;
+  subtitleSyncStatus.dataset.state = state.subtitleSyncState || "";
+  subtitleSyncStatus.textContent = state.subtitleSyncStateLabel || "";
   lastRenderedModal = "subtitles";
   lastRenderedModalSignature = getSubtitlesModalSignature();
 };
@@ -4490,6 +4494,8 @@ const getSpeedModalSignature = () => [
 const getSubtitlesModalSignature = () => {
   const style = state.subtitleStyle || {};
   return [
+    state.subtitleSyncState || "",
+    state.subtitleSyncStateLabel || "",
     Boolean(state.secondarySubtitleSupported),
     Boolean(state.secondarySubtitleMenu),
     state.primarySubtitleLabel || "",

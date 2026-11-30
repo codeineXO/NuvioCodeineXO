@@ -1,6 +1,7 @@
 package com.nuvio.app.features.p2p
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.isDesktop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,7 @@ enum class P2pTorrentProfile {
 }
 
 enum class P2pCacheSize(val bytes: Long) {
+    MEMORY_ONLY(0L),
     NONE(0L),
     GB_2(2L * 1024L * 1024L * 1024L),
     GB_5(5L * 1024L * 1024L * 1024L),
@@ -28,6 +30,25 @@ enum class P2pCacheSize(val bytes: Long) {
     GB_20(20L * 1024L * 1024L * 1024L),
     GB_50(50L * 1024L * 1024L * 1024L),
 }
+
+/** Cache sizes this platform's engine can use. The desktop engine has no memory-only store. */
+internal val availableP2pCacheSizes: List<P2pCacheSize>
+    get() = if (isDesktop) P2pCacheSize.entries - P2pCacheSize.MEMORY_ONLY else P2pCacheSize.entries
+
+/** A size this platform cannot use (e.g. memory-only stored or synced on desktop) falls back to the default. */
+internal fun P2pCacheSize.supportedOnThisPlatform(): P2pCacheSize =
+    if (this in availableP2pCacheSizes) this else P2pCacheSize.GB_2
+
+private const val MiB = 1024L * 1024L
+internal const val MinP2pMemoryStorageBytes = 128L * MiB
+internal const val MaxP2pMemoryStorageBytes = 512L * MiB
+
+internal fun p2pMemoryStorageCapacityBytes(totalMemoryBytes: Long, lowRamDevice: Boolean): Long =
+    if (lowRamDevice) {
+        MinP2pMemoryStorageBytes
+    } else {
+        (totalMemoryBytes / 8).coerceIn(MinP2pMemoryStorageBytes, MaxP2pMemoryStorageBytes)
+    }
 
 data class P2pCacheUiState(
     val usedBytes: Long = 0L,
@@ -119,9 +140,10 @@ object P2pSettingsRepository {
 
     fun setCacheSize(size: P2pCacheSize) {
         ensureLoaded()
-        if (cacheSize == size) return
-        cacheSize = size
-        P2pSettingsStorage.saveCacheSize(size.name)
+        val supported = size.supportedOnThisPlatform()
+        if (cacheSize == supported) return
+        cacheSize = supported
+        P2pSettingsStorage.saveCacheSize(supported.name)
         publish()
     }
 
@@ -136,6 +158,7 @@ object P2pSettingsRepository {
             ?: P2pTorrentProfile.FAST
         cacheSize = P2pSettingsStorage.loadCacheSize()
             ?.let { stored -> P2pCacheSize.entries.firstOrNull { it.name == stored } }
+            ?.supportedOnThisPlatform()
             ?: P2pCacheSize.GB_2
         publish()
     }

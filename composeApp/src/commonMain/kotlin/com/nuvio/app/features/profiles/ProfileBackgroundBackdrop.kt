@@ -1,5 +1,7 @@
 package com.nuvio.app.features.profiles
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.ProfileMeshBackground
 import com.nuvio.app.core.ui.navigationGlassSource
 import com.nuvio.app.features.home.components.HomeInteractiveGradientBackground
@@ -67,23 +70,34 @@ fun ProfileBackgroundBackdrop(
             null -> null
         }
 
-        when {
-            backgroundModel != null -> Box(Modifier.fillMaxSize().navigationGlassSource()) {
-                AsyncImage(
-                    model = backgroundModel,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                Box(
-                    modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.28f)),
-                )
-            }
-            auraBackgroundEnabled -> HomeInteractiveGradientBackground()
-            else -> ProfileMeshBackground(
+        // CodeineXO: Aurora replaces the mesh when enabled; the profile image fades in over either.
+        if (auraBackgroundEnabled) {
+            HomeInteractiveGradientBackground()
+        } else {
+            ProfileMeshBackground(
                 profileColor = profileColor,
                 modifier = Modifier.fillMaxSize().navigationGlassSource(),
             )
+        }
+        Crossfade(
+            targetState = backgroundModel,
+            animationSpec = tween(NuvioTokens.Motion.slowMillis),
+            modifier = Modifier.fillMaxSize(),
+            label = "profile_background",
+        ) { model ->
+            if (model != null) {
+                Box(Modifier.fillMaxSize().navigationGlassSource()) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(
+                        modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.28f)),
+                    )
+                }
+            }
         }
     }
 }

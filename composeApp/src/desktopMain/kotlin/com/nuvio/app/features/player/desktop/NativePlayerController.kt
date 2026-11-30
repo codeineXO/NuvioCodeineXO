@@ -3488,6 +3488,10 @@ internal fun PlayerControlsState.toControlsJson(
         append(',')
         appendJsonField("autoSyncedLabel", autoSyncedLabel)
         append(',')
+        appendJsonField("subtitleSyncState", subtitleSyncState)
+        append(',')
+        appendJsonField("subtitleSyncStateLabel", subtitleSyncStateLabel)
+        append(',')
         append("\"playbackStatsMetadata\":")
         val metadata = playbackStatsMetadata?.let {
             it.copy(providerLogo = it.providerLogo?.let { logo -> WebviewImages.resolve(logo, onImageReady) })

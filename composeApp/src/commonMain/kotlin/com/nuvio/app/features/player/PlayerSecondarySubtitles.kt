@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.autosync.AutoSyncPreferencesRepository
+import com.nuvio.app.features.autosync.AutoSyncState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import nuvio.composeapp.generated.resources.Res
@@ -48,6 +49,9 @@ internal class SecondarySubtitleState {
     var syncedUrl by mutableStateOf<String?>(null)
     var retimedPath by mutableStateOf<String?>(null)
     var cancelAutomaticSync by mutableStateOf(false)
+    /** AutoSync status of [syncStatusUrl], shown as the sync chip on the secondary subtitle tab. */
+    var syncStatus by mutableStateOf<AutoSyncState?>(null)
+    var syncStatusUrl by mutableStateOf<String?>(null)
     var selectionRevision by mutableStateOf(0)
 
     fun resetSync() {
@@ -55,6 +59,8 @@ internal class SecondarySubtitleState {
         syncedUrl = null
         retimedPath = null
         cancelAutomaticSync = false
+        syncStatus = null
+        syncStatusUrl = null
     }
 }
 
@@ -138,8 +144,25 @@ internal fun PlayerScreenRuntime.BindSecondarySubtitles() {
             state.cancelAutomaticSync || state.syncedUrl == addon.url ||
             addon.language == SubtitleImportedLanguageKey
         ) return@LaunchedEffect
-        val result = controller.prepareSecondarySubtitleAutoSync(addon.url, addon.language) ?: return@LaunchedEffect
-        if (result.retimedPath != null && !controller.selectSecondarySubtitle(null, result.retimedPath)) return@LaunchedEffect
+        // Only an AutoSync-capable player can sync; others would just report a failure.
+        if (controller !is com.nuvio.app.features.autosync.AutoSyncPlayerController) return@LaunchedEffect
+        state.syncStatusUrl = addon.url
+        state.syncStatus = AutoSyncState.IN_PROGRESS
+        val result = try {
+            controller.prepareSecondarySubtitleAutoSync(addon.url, addon.language)
+        } finally {
+            // Cancelled (source or track changed): drop the spinner rather than leave it running.
+            if (state.syncStatusUrl == addon.url && state.syncStatus == AutoSyncState.IN_PROGRESS) state.syncStatus = null
+        }
+        if (result == null) {
+            state.syncStatus = AutoSyncState.FAILED
+            return@LaunchedEffect
+        }
+        if (result.retimedPath != null && !controller.selectSecondarySubtitle(null, result.retimedPath)) {
+            state.syncStatus = AutoSyncState.FAILED
+            return@LaunchedEffect
+        }
+        state.syncStatus = if (result.retimedPath == null) AutoSyncState.NOT_NEEDED else AutoSyncState.SYNCED
         state.syncState = SubtitleAutoSyncUiState()
         state.retimedPath = result.retimedPath
         state.syncedUrl = addon.url
@@ -219,6 +242,7 @@ internal fun PlayerScreenRuntime.setSecondarySubtitleDelay(delayMs: Int, manualO
     )
     secondarySubtitles.cancelAutomaticSync = true
     secondarySubtitles.syncedUrl = null
+    secondarySubtitles.syncStatus = null
     saveSecondarySubtitleChoice(preference)
 }
 

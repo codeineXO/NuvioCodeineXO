@@ -88,7 +88,7 @@ fun ProfileSelectionScreen(
     onBack: (() -> Unit)? = null,
     interactionEnabled: Boolean = true,
     activeProfileIndex: Int? = null,
-    contentVisible: Boolean = true,
+    onHoverColorChange: (Color?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
@@ -126,7 +126,6 @@ fun ProfileSelectionScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val backgroundProfile = profileState.activeProfile ?: profileState.profiles.firstOrNull()
     val hoveredProfileColor = remember(profileState.profiles, hoveredProfileIndex) {
         if (!isDesktop) {
             null
@@ -136,6 +135,15 @@ fun ProfileSelectionScreen(
                 ?.avatarColorHex
                 ?.let(::parseHexColor)
         }
+    }
+
+    // The launch screen draws the profile backdrop behind this picker and tints it on hover.
+    val currentOnHoverColorChange = rememberUpdatedState(onHoverColorChange)
+    LaunchedEffect(hoveredProfileColor) {
+        currentOnHoverColorChange.value(hoveredProfileColor)
+    }
+    DisposableEffect(Unit) {
+        onDispose { currentOnHoverColorChange.value(null) }
     }
 
     LaunchedEffect(profileState.profiles) {
@@ -157,18 +165,7 @@ fun ProfileSelectionScreen(
             .fillMaxSize(),
     ) {
         val isTabletLayout = maxWidth >= 768.dp
-        ProfileBackgroundBackdrop(
-            profile = backgroundProfile,
-            colorOverride = hoveredProfileColor,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        AnimatedVisibility(
-            visible = contentVisible,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(180)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -331,7 +328,7 @@ fun ProfileSelectionScreen(
             }
         }
 
-        if (onBack != null && interactionEnabled && contentVisible) {
+        if (onBack != null && interactionEnabled) {
             NuvioBackButton(
                 usePageStyle = true,
                 onClick = onBack,

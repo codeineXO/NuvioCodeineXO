@@ -265,7 +265,8 @@ private fun HomePosterHoverPreviewEngine(
         }
     }
 
-    val trailerActive = trailerPlaybackEnabled && (if (keyboardNavigation) anchorFocused else anchorHovered)
+    // The preview popup covers the poster, so hovering the preview itself must keep the trailer alive.
+    val trailerActive = trailerPlaybackEnabled && isPreviewActive
 
     LaunchedEffect(trailerActive, trailerPlaybackEnabled, keyboardNavigation) {
         if (
