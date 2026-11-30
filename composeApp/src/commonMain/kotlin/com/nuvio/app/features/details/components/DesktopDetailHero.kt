@@ -261,6 +261,9 @@ fun DesktopDetailHero(
     heroTrailerReady: Boolean,
     heroTrailerMuted: Boolean,
     onHeroTrailerMuteToggle: () -> Unit,
+    heroTrailerToggleAvailable: Boolean = false,
+    heroTrailerAutoplay: Boolean = false,
+    onHeroTrailerAutoplayChange: (Boolean) -> Unit = {},
     onPlayClick: () -> Unit,
     onPlayLongClick: (() -> Unit)?,
     onShuffleClick: (() -> Unit)?,
@@ -276,11 +279,6 @@ fun DesktopDetailHero(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
-    val trailerAlpha by animateFloatAsState(
-        targetValue = if (heroTrailerReady) 1f else 0f,
-        animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
-        label = "desktop_detail_hero_controls_alpha",
-    )
     var logoLoadError by remember(meta.id, meta.logo) { mutableStateOf(false) }
     val logoUrl = titleLogoOrNull(meta.logo?.takeIf { it.isNotBlank() })
     val logoPlaceholder = titleLogoOrNull(logoPlaceholder)
@@ -452,19 +450,20 @@ fun DesktopDetailHero(
             )
         }
 
-        if (heroTrailerSourceUrl != null) {
+        if (heroTrailerToggleAvailable || heroTrailerSourceUrl != null) {
             TrailerVolumeControl(
                 muted = heroTrailerMuted,
                 onMutedChange = { if (it != heroTrailerMuted) onHeroTrailerMuteToggle() },
-                enabled = heroTrailerReady,
+                autoplayEnabled = heroTrailerAutoplay,
+                onAutoplayChange = onHeroTrailerAutoplayChange,
+                showMute = heroTrailerAutoplay && heroTrailerSourceUrl != null && heroTrailerReady,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(
                         top = if (compact) space.s16 else space.s32,
                         end = actionHorizontalInset,
-                    )
-                    .graphicsLayer { alpha = trailerAlpha },
+                    ),
             )
         }
 

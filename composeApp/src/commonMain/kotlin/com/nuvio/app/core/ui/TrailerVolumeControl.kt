@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.nuvio.app.core.ui
 
 import androidx.compose.animation.AnimatedVisibility
@@ -28,9 +30,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
+import kotlin.math.sign
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,10 +65,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.unit.dp
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_volume
 import nuvio.composeapp.generated.resources.player_shortcut_mute
+import nuvio.composeapp.generated.resources.xo_trailer_autoplay_start
+import nuvio.composeapp.generated.resources.xo_trailer_autoplay_stop
 import org.jetbrains.compose.resources.stringResource
 
 private val TrailerVolumeSliderWidth = 92.dp
@@ -57,19 +83,91 @@ private val TrailerVolumeTrackHeight = 4.dp
 private val TrailerVolumeThumbSize = 12.dp
 private const val TrailerVolumeExpandMillis = 180
 private const val TrailerVolumeRestoreLevel = 0.5f
+private const val TrailerVolumeWheelStep = 0.05f
+private const val TrailerVolumeWheelPersistDelayMillis = 400L
 
 /**
- * Trailer mute button sized like the desktop back button, drawn in the selected surface style. Hovering it
- * reveals a volume slider on its start side; the volume is shared by every trailer and persisted locally.
+ * Trailer controls in one glass pill sized like the desktop back button: [volume slider][mute][play/stop].
+ * Play/stop flips the surface's autoplay setting and is always shown; mute (and the volume slider its hover
+ * reveals) only appears while [showMute]. The volume is shared by every trailer and persisted locally.
  */
 @Composable
 internal fun TrailerVolumeControl(
     muted: Boolean,
     onMutedChange: (Boolean) -> Unit,
+    autoplayEnabled: Boolean,
+    onAutoplayChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    showMute: Boolean = true,
     buttonSize: Dp = desktopBackButtonSize(desktopWindowWidth()),
     iconSize: Dp = desktopBackButtonIconSize(desktopWindowWidth()),
+) {
+    val contentColor = frostedGlassSecondaryContentColor(MaterialTheme.colorScheme.onBackground)
+    val pillShape = RoundedCornerShape(50)
+
+    Row(
+        modifier = modifier
+            .height(buttonSize)
+            // Desktop Haze does not re-blur when source content changes, so redraw per frame to follow the video.
+            .navigationGlass(pillShape, forceRedraw = true),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedVisibility(
+            visible = showMute,
+            enter = expandHorizontally(tween(TrailerVolumeExpandMillis), expandFrom = Alignment.End) +
+                fadeIn(tween(TrailerVolumeExpandMillis)),
+            exit = shrinkHorizontally(tween(TrailerVolumeExpandMillis), shrinkTowards = Alignment.End) +
+                fadeOut(tween(TrailerVolumeExpandMillis)),
+        ) {
+            TrailerMuteSegment(
+                muted = muted,
+                onMutedChange = onMutedChange,
+                contentColor = contentColor,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+            )
+        }
+        val autoplayLabel = stringResource(
+            if (autoplayEnabled) Res.string.xo_trailer_autoplay_stop else Res.string.xo_trailer_autoplay_start,
+        )
+        TooltipBox(
+            positionProvider = rememberTrailerTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(autoplayLabel) } },
+            state = rememberTooltipState(),
+            focusable = false,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(buttonSize)
+                    .remoteNavigationTarget(shape = CircleShape)
+                    // After remoteNavigationTarget: its inner default pointer icon would otherwise win. The
+                    // tooltip's long-press semantics keep the app's automatic clickable hand from applying here.
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
+                    ) { onAutoplayChange(!autoplayEnabled) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (autoplayEnabled) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    contentDescription = autoplayLabel,
+                    tint = contentColor,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrailerMuteSegment(
+    muted: Boolean,
+    onMutedChange: (Boolean) -> Unit,
+    contentColor: androidx.compose.ui.graphics.Color,
+    buttonSize: Dp,
+    iconSize: Dp,
 ) {
     val volume = rememberPosterCardStyleUiState().trailerVolume
     val latestMuted by rememberUpdatedState(muted)
@@ -79,10 +177,21 @@ internal fun TrailerVolumeControl(
     val hovered by hoverSource.collectIsHoveredAsState()
     val focused by buttonSource.collectIsFocusedAsState()
     var dragging by remember { mutableStateOf(false) }
-    val expanded = enabled && (hovered || focused || dragging)
+    // Focus only holds the slider open during keyboard navigation; a mouse click can leave the button focused.
+    val keyboardFocused = focused && isRemoteKeyboardNavigationActive
+    val expanded = hovered || keyboardFocused || dragging
     val silent = muted || volume <= 0f
-    val contentColor = frostedGlassSecondaryContentColor(MaterialTheme.colorScheme.onBackground)
-    val pillShape = RoundedCornerShape(50)
+    val scope = rememberCoroutineScope()
+    var wheelPersistJob by remember { mutableStateOf<Job?>(null) }
+    var wheelSavePending by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            // The slider can leave composition under the pointer (trailer ends), which sends no Exit.
+            TrailerVolumeGesture.wheelHovered = false
+            // The delayed wheel save is cancelled with this scope; save now so the change survives a restart.
+            if (wheelSavePending) PosterCardStyleRepository.setTrailerVolume(volume = latestVolume(), persist = true)
+        }
+    }
 
     fun changeVolume(value: Float, persist: Boolean) {
         PosterCardStyleRepository.setTrailerVolume(value, persist)
@@ -90,10 +199,8 @@ internal fun TrailerVolumeControl(
     }
 
     Row(
-        modifier = modifier
+        modifier = Modifier
             .height(buttonSize)
-            // Desktop Haze does not re-blur when source content changes, so redraw per frame to follow the video.
-            .navigationGlass(pillShape, forceRedraw = true)
             .hoverable(hoverSource),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -112,7 +219,27 @@ internal fun TrailerVolumeControl(
                 onValueChangeFinished = { PosterCardStyleRepository.setTrailerVolume(volume = latestVolume(), persist = true) },
                 modifier = Modifier
                     .width(TrailerVolumeSliderWidth)
+                    .pointerHoverIcon(PointerIcon.Hand)
                     .height(buttonSize)
+                    // Wheel up raises, wheel down lowers. Ancestor wheel scrollers see the wheel on the Initial
+                    // pass before this does, so they skip while TrailerVolumeGesture.wheelHovered is set.
+                    .onPointerEvent(PointerEventType.Enter) { TrailerVolumeGesture.wheelHovered = true }
+                    .onPointerEvent(PointerEventType.Exit) { TrailerVolumeGesture.wheelHovered = false }
+                    .onPointerEvent(PointerEventType.Scroll) { event ->
+                        val deltaY = event.changes.sumOf { it.scrollDelta.y.toDouble() }.toFloat()
+                        if (deltaY == 0f) return@onPointerEvent
+                        event.changes.forEach { it.consume() }
+                        val current = if (latestMuted) 0f else latestVolume()
+                        val next = (current - deltaY.sign * TrailerVolumeWheelStep).coerceIn(0f, 1f)
+                        changeVolume(next, persist = false)
+                        wheelSavePending = true
+                        wheelPersistJob?.cancel()
+                        wheelPersistJob = scope.launch {
+                            delay(TrailerVolumeWheelPersistDelayMillis)
+                            PosterCardStyleRepository.setTrailerVolume(volume = latestVolume(), persist = true)
+                            wheelSavePending = false
+                        }
+                    }
                     .padding(start = NuvioTokens.Space.s14, end = NuvioTokens.Space.s4),
             )
         }
@@ -123,7 +250,6 @@ internal fun TrailerVolumeControl(
                 .clickable(
                     interactionSource = buttonSource,
                     indication = androidx.compose.foundation.LocalIndication.current,
-                    enabled = enabled,
                     role = Role.Button,
                 ) {
                     if (silent && volume <= 0f) {
@@ -155,6 +281,10 @@ internal fun TrailerVolumeControl(
  */
 internal object TrailerVolumeGesture {
     var active: Boolean = false
+        internal set
+
+    /** Set while the pointer is over the volume slider, so ancestor wheel scrollers leave the wheel to it. */
+    var wheelHovered: Boolean = false
         internal set
 }
 
@@ -228,6 +358,27 @@ private fun TrailerVolumeSlider(
                 radius = thumbRadius,
                 center = Offset(thumbRadius + activeWidth, centerY),
             )
+        }
+    }
+}
+
+/** Plain tooltip placement, shifted back inside the window when the button sits near an edge. */
+@Composable
+private fun rememberTrailerTooltipPositionProvider(): PopupPositionProvider {
+    val tooltipPosition = TooltipDefaults.rememberPlainTooltipPositionProvider()
+    return remember(tooltipPosition) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val position = tooltipPosition.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
+                val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+                val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+                return IntOffset(position.x.coerceIn(0, maxX), position.y.coerceIn(0, maxY))
+            }
         }
     }
 }

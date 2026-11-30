@@ -83,6 +83,13 @@ internal fun HomePosterHoverTrailer(
     }
 }
 
+/** Whether the item's metadata lists a playable trailer, without resolving its stream. */
+internal suspend fun homePosterHasTrailer(item: MetaPreview): Boolean {
+    val meta = MetaDetailsRepository.peek(type = item.type, id = item.id)
+        ?: MetaDetailsRepository.fetch(type = item.type, id = item.id)
+    return selectHeroTrailer(meta?.trailers.orEmpty()) != null
+}
+
 internal suspend fun resolveHomePosterHoverTrailerPlaybackSource(
     item: MetaPreview,
 ): TrailerPlaybackSource? {

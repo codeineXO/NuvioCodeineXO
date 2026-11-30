@@ -52,6 +52,7 @@ import com.nuvio.app.core.ui.settledPointerHover
 import com.nuvio.app.core.ui.trackPointerInside
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -96,6 +97,7 @@ import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.TrailerVolumeControl
+import com.nuvio.app.core.ui.TrailerVolumeGesture
 import com.nuvio.app.core.ui.LocalNavigationGlassState
 import com.nuvio.app.core.ui.navigationGlassSource
 import dev.chrisbanes.haze.HazeState
@@ -365,6 +367,7 @@ private fun HomePosterHoverPreviewEngine(
                             .padding(glowOutset)
                             .hoverable(previewInteractionSource)
                             .onPointerEvent(PointerEventType.Scroll) {
+                                if (TrailerVolumeGesture.wheelHovered) return@onPointerEvent
                                 previewDismissedByScroll = true
                                 previewVisible = false
                                 popupMounted = false
@@ -404,6 +407,10 @@ private fun HomePosterPreviewCard(
         .firstOrNull { !it.isNullOrBlank() }
     val glow = rememberArtworkGlowState(artworkUrl)
     var trailerPlaying by remember(item.type, item.id) { mutableStateOf(false) }
+    val trailerSupported = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP
+    val hasTrailer by produceState(false, item.type, item.id, trailerSupported) {
+        value = trailerSupported && homePosterHasTrailer(item)
+    }
     val cardGlassState = remember { HazeState() }
 
     Box(
@@ -513,10 +520,13 @@ private fun HomePosterPreviewCard(
                 horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (trailerEnabled && trailerPlaying) {
+                if (trailerSupported && (hasTrailer || trailerPlaying)) {
                     TrailerVolumeControl(
                         muted = !trailerSoundEnabled,
                         onMutedChange = { muted -> PosterCardStyleRepository.setHoverPreviewTrailerSoundEnabled(!muted) },
+                        autoplayEnabled = trailerEnabled,
+                        onAutoplayChange = PosterCardStyleRepository::setHoverPreviewTrailerEnabled,
+                        showMute = trailerEnabled && trailerPlaying,
                     )
                 }
                 NuvioAnimatedWatchedBadge(isVisible = isWatched)

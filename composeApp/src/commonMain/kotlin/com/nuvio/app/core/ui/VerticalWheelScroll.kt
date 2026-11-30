@@ -116,6 +116,7 @@ internal fun Modifier.nuvioVerticalMouseWheelScroll(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.type == PointerEventType.Press) wheel.cancel()
                         if (event.type != PointerEventType.Scroll) continue
+                        if (TrailerVolumeGesture.wheelHovered) continue
                         val x = event.changes.sumOf { it.scrollDelta.x.toDouble() }.toFloat()
                         val y = event.changes.sumOf { it.scrollDelta.y.toDouble() }.toFloat()
                         if (y == 0f || abs(x) > abs(y)) continue

@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 import com.nuvio.app.core.ui.LocalFrostedGlassEnabled
+import com.nuvio.app.core.ui.TrailerVolumeGesture
 import com.nuvio.app.core.ui.remoteNavigationScrollToTop
 import com.nuvio.app.core.ui.remoteNavigationTarget
 import com.nuvio.app.core.ui.remoteNavigationGroup
@@ -303,6 +304,7 @@ internal fun Modifier.enhancedPageMouseWheelScroll(
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 if (event.type != PointerEventType.Scroll) continue
+                if (TrailerVolumeGesture.wheelHovered) continue
                 val delta = event.changes.fold(Offset.Zero) { sum, change -> sum + change.scrollDelta }
                 val timeMillis = event.changes.firstOrNull()?.uptimeMillis ?: continue
                 val wasSecondPage = activeSecondPage
@@ -988,6 +990,11 @@ internal fun MetaDetailsScreen(
                 val heroTrailerPlaybackEnabled = AppFeaturePolicy.heroTrailerPlaybackSupported &&
                     inAppTrailerPlaybackEnabled &&
                     metaScreenSettingsUiState.heroTrailerPlayback
+                // The hero's play/stop toggle stays visible while autoplay is off so it can be turned back on.
+                val heroTrailerToggleAvailable = AppFeaturePolicy.heroTrailerPlaybackSupported &&
+                    inAppTrailerPlaybackEnabled &&
+                    heroTrailerCandidate != null &&
+                    !isLeavingDetails
                 var heroTrailerPlaybackSource by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf<TrailerPlaybackSource?>(null) }
                 var heroTrailerReady by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf(false) }
                 var heroTrailerFinished by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf(false) }
@@ -1784,6 +1791,9 @@ internal fun MetaDetailsScreen(
                                                     onHeroTrailerMuteToggle = {
                                                         HeroTrailerAudioState.toggleMuted()
                                                     },
+                                                    heroTrailerToggleAvailable = heroTrailerToggleAvailable,
+                                                    heroTrailerAutoplay = heroTrailerPlaybackEnabled,
+                                                    onHeroTrailerAutoplayChange = { MetaScreenSettingsRepository.setHeroTrailerPlayback(it) },
                                                     onPlayClick = onPrimaryPlayClick,
                                                     onPlayLongClick = onPrimaryPlayLongClick,
                                                     onShuffleClick = if (showShuffleButton) ({
@@ -1954,6 +1964,9 @@ internal fun MetaDetailsScreen(
                                         onHeroTrailerMuteToggle = {
                                             HeroTrailerAudioState.toggleMuted()
                                         },
+                                        heroTrailerToggleAvailable = heroTrailerToggleAvailable,
+                                        heroTrailerAutoplay = heroTrailerPlaybackEnabled,
+                                        onHeroTrailerAutoplayChange = { MetaScreenSettingsRepository.setHeroTrailerPlayback(it) },
                                         onPlayClick = onPrimaryPlayClick,
                                         onPlayLongClick = onPrimaryPlayLongClick,
                                         onShuffleClick = if (showShuffleButton) ({

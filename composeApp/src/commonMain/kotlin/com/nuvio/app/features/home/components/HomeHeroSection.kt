@@ -58,6 +58,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.isDesktop
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
@@ -864,11 +866,20 @@ private fun DesktopHomeHeroFrame(
                 )
             }
 
-            if (heroTrailerPlaying) {
+            val heroTrailerSupported = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP
+            val heroTrailerAutoplay = heroTrailerSupported && rememberPosterCardStyleUiState().homeHeroTrailerEnabled
+            val settledItem = items[pagerState.settledPage % items.size]
+            val settledItemHasTrailer by produceState(false, settledItem.type, settledItem.id, heroTrailerSupported) {
+                value = heroTrailerSupported && homePosterHasTrailer(settledItem)
+            }
+            if (settledItemHasTrailer || heroTrailerPlaying) {
                 // Above the page dots: the top right holds the home layout and fullscreen pill.
                 TrailerVolumeControl(
                     muted = heroTrailerMuted,
                     onMutedChange = { heroTrailerMuted = it },
+                    autoplayEnabled = heroTrailerAutoplay,
+                    onAutoplayChange = PosterCardStyleRepository::setHomeHeroTrailerEnabled,
+                    showMute = heroTrailerAutoplay && heroTrailerPlaying,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(

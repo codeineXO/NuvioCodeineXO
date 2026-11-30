@@ -41,6 +41,8 @@
     <string name="xo_section_anime">ANIME</string>
 
     <!-- Rows -->
+    <string name="xo_trailer_autoplay_start">Turn On Trailers</string>
+    <string name="xo_trailer_autoplay_stop">Turn Off Trailers</string>
     <string name="xo_aura_title">Aurora Backdrop</string>
     <string name="xo_aura_description">Gentle gradient light as app backdrop</string>
     <string name="xo_title_display_title">Title Display</string>
