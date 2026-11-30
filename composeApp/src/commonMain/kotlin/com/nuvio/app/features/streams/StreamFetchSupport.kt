@@ -76,7 +76,6 @@ internal fun List<PluginScraper>.toPluginProviderGroups(
                 scrapers = scrapers.sortedBy { it.name.lowercase() },
             )
         }
-        .sortedBy { it.addonName.lowercase() }
 }
 
 internal fun List<AddonStreamGroup>.toEmptyStateReason(anyLoading: Boolean): StreamsEmptyStateReason? {
