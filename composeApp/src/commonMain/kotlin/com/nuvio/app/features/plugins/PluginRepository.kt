@@ -27,6 +27,10 @@ expect object PluginRepository {
 
     fun toggleScraper(scraperId: String, enabled: Boolean)
 
+    fun setRepositoryScrapersEnabled(manifestUrl: String, enabled: Boolean)
+
+    fun moveRepository(fromIndex: Int, toIndex: Int)
+
     fun setPluginsEnabled(enabled: Boolean)
 
     fun setGroupStreamsByRepository(enabled: Boolean)

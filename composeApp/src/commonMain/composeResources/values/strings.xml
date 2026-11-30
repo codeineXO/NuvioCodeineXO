@@ -2514,6 +2514,11 @@
     <string name="plugins_button_test_provider">Test Provider</string>
     <string name="plugins_button_testing">Testing…</string>
     <string name="plugins_cd_delete_repo">Delete plugin repository</string>
+    <string name="plugins_cd_copy_repo_url">Copy plugin repository link</string>
+    <string name="plugins_cd_move_repo_up">Move plugin repository up</string>
+    <string name="plugins_cd_move_repo_down">Move plugin repository down</string>
+    <string name="plugins_enable_all_providers">Enable All Providers</string>
+    <string name="plugins_disable_all_providers">Disable All Providers</string>
     <string name="plugins_cd_refresh_repo">Refresh plugin repository</string>
     <string name="plugins_empty_providers">No providers available yet.</string>
     <string name="plugins_empty_repos_subtitle">Add a repository URL to install provider plugins for stream discovery.</string>

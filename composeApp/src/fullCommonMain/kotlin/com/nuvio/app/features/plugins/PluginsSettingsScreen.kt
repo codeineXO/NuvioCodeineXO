@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Refresh
@@ -33,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,10 +48,12 @@ import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioSurfaceCard
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_refresh_all
+import nuvio.composeapp.generated.resources.addons_manifest_url_copied
 import nuvio.composeapp.generated.resources.plugins_badge_disabled
 import nuvio.composeapp.generated.resources.plugins_badge_enabled
 import nuvio.composeapp.generated.resources.plugins_badge_providers
@@ -56,7 +63,12 @@ import nuvio.composeapp.generated.resources.plugins_button_install_repo
 import nuvio.composeapp.generated.resources.plugins_button_installing
 import nuvio.composeapp.generated.resources.plugins_button_test_provider
 import nuvio.composeapp.generated.resources.plugins_button_testing
+import nuvio.composeapp.generated.resources.plugins_cd_copy_repo_url
 import nuvio.composeapp.generated.resources.plugins_cd_delete_repo
+import nuvio.composeapp.generated.resources.plugins_cd_move_repo_down
+import nuvio.composeapp.generated.resources.plugins_cd_move_repo_up
+import nuvio.composeapp.generated.resources.plugins_disable_all_providers
+import nuvio.composeapp.generated.resources.plugins_enable_all_providers
 import nuvio.composeapp.generated.resources.plugins_cd_refresh_repo
 import nuvio.composeapp.generated.resources.plugins_empty_providers
 import nuvio.composeapp.generated.resources.plugins_empty_repos_subtitle
@@ -103,23 +115,30 @@ fun PluginsSettingsPageContent(
     var configuringScraper by remember { mutableStateOf<PluginScraper?>(null) }
     var configuringLayout by remember { mutableStateOf<String?>(null) }
 
-    val sortedRepos = remember(uiState.repositories) {
-        uiState.repositories.sortedBy { it.name.lowercase() }
-    }
+    val sortedRepos = uiState.repositories
     val repositoryNameByUrl = remember(sortedRepos) {
         sortedRepos.associate { it.manifestUrl to it.name }
     }
     val repositoryByUrl = remember(sortedRepos) {
         sortedRepos.associateBy { it.manifestUrl }
     }
-    val sortedScrapers = remember(uiState.scrapers, repositoryNameByUrl) {
+    val repositoryIndexByUrl = remember(sortedRepos) {
+        sortedRepos.withIndex().associate { it.value.manifestUrl to it.index }
+    }
+    val sortedScrapers = remember(uiState.scrapers, repositoryIndexByUrl) {
         uiState.scrapers.sortedWith(
             compareBy<PluginScraper>(
-                { repositoryNameByUrl[it.repositoryUrl]?.lowercase() ?: it.repositoryUrl.lowercase() },
+                { repositoryIndexByUrl[it.repositoryUrl] ?: Int.MAX_VALUE },
+                { it.repositoryUrl.lowercase() },
                 { it.name.lowercase() },
             ),
         )
     }
+    val scrapersByRepoUrl = remember(uiState.scrapers) {
+        uiState.scrapers.groupBy { it.repositoryUrl }
+    }
+    val clipboardManager = LocalClipboardManager.current
+    val repoUrlCopiedText = stringResource(Res.string.addons_manifest_url_copied)
 
     val repoFallbackLabel = stringResource(Res.string.plugins_repo_fallback_label)
     val testFailedDefault = stringResource(Res.string.plugins_test_failed)
@@ -281,7 +300,9 @@ fun PluginsSettingsPageContent(
                 )
             }
         } else {
-            sortedRepos.forEach { repo ->
+            sortedRepos.forEachIndexed { index, repo ->
+                val toggleableScrapers = scrapersByRepoUrl[repo.manifestUrl].orEmpty().filter { it.manifestEnabled }
+                val allProvidersEnabled = toggleableScrapers.isNotEmpty() && toggleableScrapers.all { it.enabled }
                 NuvioSurfaceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -319,13 +340,58 @@ fun PluginsSettingsPageContent(
                             onCheckedChange = { PluginRepository.toggleRepository(repo.manifestUrl, it) },
                          modifier = Modifier.remoteNavigationTarget())
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (index > 0) {
+                            NuvioIconActionButton(
+                                icon = Icons.Rounded.ArrowUpward,
+                                contentDescription = stringResource(Res.string.plugins_cd_move_repo_up),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = { PluginRepository.moveRepository(index, index - 1) },
+                            )
+                        }
+                        if (index < sortedRepos.lastIndex) {
+                            NuvioIconActionButton(
+                                icon = Icons.Rounded.ArrowDownward,
+                                contentDescription = stringResource(Res.string.plugins_cd_move_repo_down),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = { PluginRepository.moveRepository(index, index + 1) },
+                            )
+                        }
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(Res.string.plugins_cd_refresh_repo),
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = { PluginRepository.refreshRepository(repo.manifestUrl, pushAfterRefresh = true) },
+                        )
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.ContentCopy,
+                            contentDescription = stringResource(Res.string.plugins_cd_copy_repo_url),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(repo.manifestUrl))
+                                NuvioToastController.show(repoUrlCopiedText)
+                            },
+                        )
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.Delete,
+                            contentDescription = stringResource(Res.string.plugins_cd_delete_repo),
+                            tint = MaterialTheme.colorScheme.error,
+                            onClick = { PluginRepository.removeRepository(repo.manifestUrl) },
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f, fill = false),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -337,18 +403,19 @@ fun PluginsSettingsPageContent(
                                 NuvioInfoBadge(text = stringResource(Res.string.plugins_badge_refreshing))
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NuvioIconActionButton(
-                                icon = Icons.Rounded.Refresh,
-                                contentDescription = stringResource(Res.string.plugins_cd_refresh_repo),
-                                tint = MaterialTheme.colorScheme.primary,
-                                onClick = { PluginRepository.refreshRepository(repo.manifestUrl, pushAfterRefresh = true) },
-                            )
-                            NuvioIconActionButton(
-                                icon = Icons.Rounded.Delete,
-                                contentDescription = stringResource(Res.string.plugins_cd_delete_repo),
-                                tint = MaterialTheme.colorScheme.error,
-                                onClick = { PluginRepository.removeRepository(repo.manifestUrl) },
+                        if (repo.enabled && toggleableScrapers.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            NuvioActionLabel(
+                                text = stringResource(
+                                    if (allProvidersEnabled) {
+                                        Res.string.plugins_disable_all_providers
+                                    } else {
+                                        Res.string.plugins_enable_all_providers
+                                    },
+                                ),
+                                onClick = {
+                                    PluginRepository.setRepositoryScrapersEnabled(repo.manifestUrl, !allProvidersEnabled)
+                                },
                             )
                         }
                     }

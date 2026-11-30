@@ -343,6 +343,41 @@ actual object PluginRepository {
         persist()
     }
 
+    actual fun setRepositoryScrapersEnabled(manifestUrl: String, enabled: Boolean) {
+        initialize()
+        _uiState.update { state ->
+            state.copy(
+                scrapers = state.scrapers.map { scraper ->
+                    if (scraper.repositoryUrl == manifestUrl) {
+                        scraper.copy(enabled = if (scraper.manifestEnabled) enabled else false)
+                    } else {
+                        scraper
+                    }
+                },
+            )
+        }
+        persist()
+    }
+
+    actual fun moveRepository(fromIndex: Int, toIndex: Int) {
+        initialize()
+        var moved = false
+        _uiState.update { state ->
+            val repos = state.repositories
+            if (fromIndex !in repos.indices || toIndex !in repos.indices || fromIndex == toIndex) {
+                state
+            } else {
+                moved = true
+                val reordered = repos.toMutableList()
+                reordered.add(toIndex, reordered.removeAt(fromIndex))
+                state.copy(repositories = reordered)
+            }
+        }
+        if (!moved) return
+        persist()
+        pushToServer()
+    }
+
     actual fun setPluginsEnabled(enabled: Boolean) {
         initialize()
         _uiState.update { it.copy(pluginsEnabled = enabled) }
@@ -362,13 +397,15 @@ actual object PluginRepository {
     actual fun getEnabledScrapersForType(type: String): List<PluginScraper> {
         initialize()
         if (!_uiState.value.pluginsEnabled) return emptyList()
-        val enabledRepoUrls = _uiState.value.repositories
-            .filter { it.enabled }
-            .map { it.manifestUrl }
-            .toSet()
-        return _uiState.value.scrapers.filter { scraper ->
-            scraper.repositoryUrl in enabledRepoUrls && scraper.enabled && scraper.supportsType(type)
-        }
+        val repoOrderByUrl = _uiState.value.repositories
+            .withIndex()
+            .filter { it.value.enabled }
+            .associate { it.value.manifestUrl to it.index }
+        return _uiState.value.scrapers
+            .filter { scraper ->
+                scraper.repositoryUrl in repoOrderByUrl && scraper.enabled && scraper.supportsType(type)
+            }
+            .sortedBy { scraper -> repoOrderByUrl.getValue(scraper.repositoryUrl) }
     }
 
     actual suspend fun testScraper(scraperId: String): Result<List<PluginRuntimeResult>> {
