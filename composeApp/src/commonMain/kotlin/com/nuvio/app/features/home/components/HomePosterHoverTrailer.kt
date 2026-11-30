@@ -17,7 +17,7 @@ import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.youtubePlaybackUrl
 import com.nuvio.app.features.home.MetaPreview
-import com.nuvio.app.features.trailer.TrailerPlaybackResolver
+import com.nuvio.app.features.trailer.resolvePreferredTrailerPlaybackSource
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -98,7 +98,7 @@ internal suspend fun resolveHomePosterHoverTrailerPlaybackSource(
     val trailer = selectHeroTrailer(meta?.trailers.orEmpty())
         ?: return null
     return try {
-        TrailerPlaybackResolver.resolveFromYouTubeUrl(trailer.youtubePlaybackUrl())
+        resolvePreferredTrailerPlaybackSource(trailer.youtubePlaybackUrl())
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Throwable) {

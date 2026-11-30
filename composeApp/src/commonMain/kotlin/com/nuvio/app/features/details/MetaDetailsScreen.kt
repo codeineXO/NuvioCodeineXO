@@ -232,7 +232,7 @@ import com.nuvio.app.features.tracking.toggleTrackingLibraryMembership
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingRatings
-import com.nuvio.app.features.trailer.TrailerPlaybackResolver
+import com.nuvio.app.features.trailer.resolvePreferredTrailerPlaybackSource
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watched.previousReleasedEpisodesBefore
@@ -1012,7 +1012,7 @@ internal fun MetaDetailsScreen(
                         return@LaunchedEffect
                     }
                     val resolvedSource = runCatching {
-                        TrailerPlaybackResolver.resolveFromYouTubeUrl(heroTrailerCandidate.youtubePlaybackUrl())
+                        resolvePreferredTrailerPlaybackSource(heroTrailerCandidate.youtubePlaybackUrl())
                     }.getOrNull()
                     if (resolvedSource == null) {
                         heroTrailerFinished = true
@@ -1040,17 +1040,7 @@ internal fun MetaDetailsScreen(
                                 val currentRequestToken = trailerRequestToken
                                 trailerScope.launch {
                                     val resolvedSource = runCatching {
-                                        // Desktop: the HLS master lists every quality, so the player's quality picker and
-                                        // default HLS resolution apply. Separate video and audio are the fallback.
-                                        val hlsMaster = if (isDesktop) {
-                                            runCatching { TrailerPlaybackResolver.resolveSingleUrlFromYouTubeUrl(youtubeUrl) }
-                                                .getOrNull()
-                                                ?.takeIf { it.contains("m3u8", ignoreCase = true) || it.contains("/manifest/hls", ignoreCase = true) }
-                                        } else {
-                                            null
-                                        }
-                                        hlsMaster?.let { TrailerPlaybackSource(videoUrl = it) }
-                                            ?: TrailerPlaybackResolver.resolveFromYouTubeUrl(youtubeUrl)
+                                        resolvePreferredTrailerPlaybackSource(youtubeUrl)
                                     }.getOrNull()
                                     if (currentRequestToken != trailerRequestToken) {
                                         return@launch

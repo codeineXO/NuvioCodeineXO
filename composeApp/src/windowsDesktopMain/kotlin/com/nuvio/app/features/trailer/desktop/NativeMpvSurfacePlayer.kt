@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import com.nuvio.app.features.player.desktop.HlsStartupTrim
 import com.nuvio.app.features.trailer.TrailerExtractionPlatform
 import com.sun.jna.Memory
 import com.sun.jna.Native
@@ -24,9 +25,23 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
+/** Sources never exceed 1440p, so rendering larger frames only adds CPU scaling and memory. */
 private const val MaxFrameWidth = 2560
 private const val MaxFrameHeight = 1440
 private const val MinFrameSide = 16
+/**
+ * Autoplay trailers never go to 4K. Large surfaces (heroes) get up to 1440p: fill mode crops baked-in letterbox
+ * bars and the sides, so a 1080p source ends up stretched ~1.35x on a 1080p screen. Small ones (hover cards) stop
+ * at 1080p.
+ */
+private const val SmallSurfaceMaxHeight = 1080
+private const val LargeSurfaceMaxHeight = 1440
+/** Surfaces at least this tall (px) count as large. */
+private const val LargeSurfaceMinHeight = 720
+/** Fallbacks when the HLS master can't be trimmed: roughly the top of YouTube's variants at each cap. */
+private const val SmallSurfaceFallbackBitrate = 6_000_000
+private const val LargeSurfaceFallbackBitrate = 12_000_000
+private const val SizeWaitNanos = 500_000_000L
 private const val FirstFrameTimeoutNanos = 15_000_000_000L
 private const val EventWaitSeconds = 0.008
 private const val EndOfFilePollIntervalNanos = 250_000_000L
@@ -127,7 +142,7 @@ internal class NativeMpvSurfacePlayer(
             configure(api, mpv)
             check(api.mpv_initialize(mpv), api, "mpv_initialize")
             renderContext = createRenderContext(api, mpv)
-            check(api.mpv_command(mpv, loadCommand()), api, "loadfile")
+            check(api.mpv_command(mpv, loadCommand(cappedVideoUrl(api, mpv))), api, "loadfile")
             TrailerExtractionPlatform.diagnostic(
                 "mpv surface open ${TrailerExtractionPlatform.describeUrl(videoUrl)} " +
                     "separateAudio=${!audioUrl.isNullOrBlank()} startMs=$startPositionMillis",
@@ -168,7 +183,37 @@ internal class NativeMpvSurfacePlayer(
         }
     }
 
-    private fun loadCommand(): Array<String> {
+    /**
+     * For an HLS master, a local copy trimmed to the best variant up to the surface's cap, like the main player's
+     * max-resolution setting. Separate video/audio sources are already capped at 1080p by the extractor.
+     */
+    private fun cappedVideoUrl(api: LibMpv, mpv: Pointer): String {
+        if (!audioUrl.isNullOrBlank()) return videoUrl
+        val isHls = videoUrl.contains("m3u8", ignoreCase = true) || videoUrl.contains("/manifest/hls", ignoreCase = true)
+        if (!isHls) return videoUrl
+        val large = awaitSurfaceHeight() >= LargeSurfaceMinHeight
+        val maxHeight = if (large) LargeSurfaceMaxHeight else SmallSurfaceMaxHeight
+        HlsStartupTrim.prepare(videoUrl, emptyList(), knownHls = true, maxHeight = maxHeight)?.let {
+            TrailerExtractionPlatform.diagnostic(
+                "mpv surface hls cap=$maxHeight variant=${it.variants.getOrNull(it.selectedIndex)}",
+            )
+            return it.localUrl
+        }
+        val fallback = if (large) LargeSurfaceFallbackBitrate else SmallSurfaceFallbackBitrate
+        api.mpv_set_property_string(mpv, "hls-bitrate", fallback.toString())
+        return videoUrl
+    }
+
+    /** The surface height in px, waiting briefly for the first layout; 0 when it never arrives. */
+    private fun awaitSurfaceHeight(): Int {
+        val waitUntil = System.nanoTime() + SizeWaitNanos
+        while (requestedSize == 0L && !disposed && System.nanoTime() < waitUntil) {
+            Thread.sleep(10L)
+        }
+        return requestedSize.toInt()
+    }
+
+    private fun loadCommand(videoUrl: String): Array<String> {
         if (audioUrl.isNullOrBlank()) return arrayOf("loadfile", videoUrl)
         // %<byte length>% quoting passes the URL verbatim, so its commas and semicolons are never split.
         val audioLength = audioUrl.toByteArray(Charsets.UTF_8).size
