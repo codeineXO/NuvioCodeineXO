@@ -92,7 +92,8 @@ internal fun TrailerVolumeControl(
     Row(
         modifier = modifier
             .height(buttonSize)
-            .navigationGlass(pillShape)
+            // Desktop Haze does not re-blur when source content changes, so redraw per frame to follow the video.
+            .navigationGlass(pillShape, forceRedraw = true)
             .hoverable(hoverSource),
         verticalAlignment = Alignment.CenterVertically,
     ) {

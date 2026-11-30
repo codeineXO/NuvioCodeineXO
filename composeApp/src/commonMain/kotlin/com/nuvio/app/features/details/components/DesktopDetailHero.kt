@@ -204,7 +204,10 @@ fun DesktopDetailBackdrop(
                 playWhenReady = heroTrailerPlayWhenReady,
                 muted = heroTrailerMuted,
                 fillFrame = true,
-                modifier = artworkModifier.graphicsLayer { alpha = trailerAlpha },
+                // Between the backdrop (0) and the scrims (0.5) so glass controls sample the video.
+                modifier = artworkModifier
+                    .navigationGlassSource(zIndex = 0.25f, enabled = enableGlassSource)
+                    .graphicsLayer { alpha = trailerAlpha },
                 onReady = onHeroTrailerReady,
                 onEnded = onHeroTrailerEnded,
                 onError = onHeroTrailerError,

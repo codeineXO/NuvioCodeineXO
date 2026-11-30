@@ -96,6 +96,9 @@ import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.TrailerVolumeControl
+import com.nuvio.app.core.ui.LocalNavigationGlassState
+import com.nuvio.app.core.ui.navigationGlassSource
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.foundation.layout.Row
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.ActionMenuCoordinator
@@ -401,6 +404,7 @@ private fun HomePosterPreviewCard(
         .firstOrNull { !it.isNullOrBlank() }
     val glow = rememberArtworkGlowState(artworkUrl)
     var trailerPlaying by remember(item.type, item.id) { mutableStateOf(false) }
+    val cardGlassState = remember { HazeState() }
 
     Box(
         modifier = modifier
@@ -419,101 +423,104 @@ private fun HomePosterPreviewCard(
             ) { onClick?.invoke() }
             .actionMenuSecondaryClick(onLongClick, actionMenuSource),
     ) {
-        if (artworkUrl != null) {
-            NuvioAsyncImage(
-                model = artworkUrl,
-                contentDescription = item.name,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                desktopAnimation = NuvioDesktopAnimation.Always,
-                onSuccess = { result -> glow?.painter = result.painter },
-            )
-        }
-        if (trailerEnabled) {
-            HomePosterHoverTrailer(
-                playbackSource = trailerPlaybackSource,
-                soundEnabled = trailerSoundEnabled,
-                startPositionSeconds = trailerStartSeconds,
-                modifier = Modifier.matchParentSize(),
-                onPlayingChange = { trailerPlaying = it },
-            )
-        }
-        Box(
-            modifier = Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.35f to Color.Black.copy(alpha = 0.15f),
-                    0.7f to Color.Black.copy(alpha = 0.78f),
-                    1f to Color.Black.copy(alpha = 0.98f),
-                ),
-            ),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = minOf(previewWidth * 9f / 16f, previewMaxHeight))
-                .verticalScroll(rememberScrollState())
-                .padding(NuvioTokens.Space.s18),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            // Keep a clear artwork area even when wrapping ratings increase the card height.
-            Spacer(Modifier.height(previewWidth * 0.25f))
-            if (logoUrl != null) {
+        // The popup cannot sample the page behind it; glass controls sample the card artwork and trailer.
+        CompositionLocalProvider(LocalNavigationGlassState provides cardGlassState) {
+            if (artworkUrl != null) {
                 NuvioAsyncImage(
-                    model = logoUrl,
-                    contentDescription = stringResource(Res.string.poster_logo_content_description, item.name),
-                    modifier = Modifier.width(220.dp).height(56.dp),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    clipToBounds = false,
-                    onError = { logoLoadError = true },
-                )
-            } else {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    model = artworkUrl,
+                    contentDescription = item.name,
+                    modifier = Modifier.matchParentSize().navigationGlassSource(),
+                    contentScale = ContentScale.Crop,
+                    desktopAnimation = NuvioDesktopAnimation.Always,
+                    onSuccess = { result -> glow?.painter = result.painter },
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
-                PreviewMetadataRatings(item, ratingSources)
-                item.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }?.let { genres ->
-                    Text(
-                        text = genres,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            if (trailerEnabled) {
+                HomePosterHoverTrailer(
+                    playbackSource = trailerPlaybackSource,
+                    soundEnabled = trailerSoundEnabled,
+                    startPositionSeconds = trailerStartSeconds,
+                    modifier = Modifier.matchParentSize().navigationGlassSource(zIndex = 0.25f),
+                    onPlayingChange = { trailerPlaying = it },
+                )
+            }
+            Box(
+                modifier = Modifier.matchParentSize().navigationGlassSource(zIndex = 0.5f).background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.35f to Color.Black.copy(alpha = 0.15f),
+                        0.7f to Color.Black.copy(alpha = 0.78f),
+                        1f to Color.Black.copy(alpha = 0.98f),
+                    ),
+                ),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = minOf(previewWidth * 9f / 16f, previewMaxHeight))
+                    .verticalScroll(rememberScrollState())
+                    .padding(NuvioTokens.Space.s18),
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                // Keep a clear artwork area even when wrapping ratings increase the card height.
+                Spacer(Modifier.height(previewWidth * 0.25f))
+                if (logoUrl != null) {
+                    NuvioAsyncImage(
+                        model = logoUrl,
+                        contentDescription = stringResource(Res.string.poster_logo_content_description, item.name),
+                        modifier = Modifier.width(220.dp).height(56.dp),
+                        alignment = Alignment.CenterStart,
+                        contentScale = ContentScale.Fit,
+                        clipToBounds = false,
+                        onError = { logoLoadError = true },
                     )
-                }
-                item.description?.takeIf { it.isNotBlank() }?.let { description ->
+                } else {
                     Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.85f),
+                        text = item.name,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
+                    PreviewMetadataRatings(item, ratingSources)
+                    item.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }?.let { genres ->
+                        Text(
+                            text = genres,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    item.description?.takeIf { it.isNotBlank() }?.let { description ->
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
-        }
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(NuvioTokens.Space.s10),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (trailerEnabled && trailerPlaying) {
-                TrailerVolumeControl(
-                    muted = !trailerSoundEnabled,
-                    onMutedChange = { muted -> PosterCardStyleRepository.setHoverPreviewTrailerSoundEnabled(!muted) },
-                )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(NuvioTokens.Space.s10),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (trailerEnabled && trailerPlaying) {
+                    TrailerVolumeControl(
+                        muted = !trailerSoundEnabled,
+                        onMutedChange = { muted -> PosterCardStyleRepository.setHoverPreviewTrailerSoundEnabled(!muted) },
+                    )
+                }
+                NuvioAnimatedWatchedBadge(isVisible = isWatched)
             }
-            NuvioAnimatedWatchedBadge(isVisible = isWatched)
         }
     }
 }
