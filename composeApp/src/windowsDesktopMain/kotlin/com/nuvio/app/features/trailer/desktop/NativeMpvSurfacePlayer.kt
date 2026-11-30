@@ -1,7 +1,10 @@
 package com.nuvio.app.features.trailer.desktop
 
 import androidx.compose.runtime.IntState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import com.nuvio.app.features.trailer.TrailerExtractionPlatform
@@ -28,6 +31,13 @@ private const val FirstFrameTimeoutNanos = 15_000_000_000L
 private const val EventWaitSeconds = 0.008
 private const val EndOfFilePollIntervalNanos = 250_000_000L
 private const val OpaqueAlphaMask = 0xFF000000.toInt()
+private const val AspectPollIntervalNanos = 100_000_000L
+private const val BarScanIntervalNanos = 400_000_000L
+private const val BarScanSamples = 48
+private const val BarLumaThreshold = 32
+/** Bars larger than this fraction per side are a dark scene or a logo card, not letterboxing. */
+private const val MaxBarFraction = 0.2f
+private val FullFrame = Rect(0f, 0f, 1f, 1f)
 
 /**
  * Plays one trailer with libmpv's software render API and exposes the frames as Compose images.
@@ -60,11 +70,18 @@ internal class NativeMpvSurfacePlayer(
     @Volatile private var frontBuffer: FrameBuffer? = null
 
     private val frameCounter = mutableIntStateOf(0)
+    private val contentBoundsState = mutableStateOf(FullFrame)
 
     /** Changes whenever [currentFrame] holds new pixels; read it while drawing to redraw on each frame. */
     val frameTick: IntState get() = frameCounter
 
     val currentFrame: ImageBitmap? get() = frontBuffer?.image
+
+    /**
+     * Fraction of [currentFrame] that holds picture, with black bars baked into the video cropped away.
+     * Only narrows below the full frame when the player was created with fillFrame.
+     */
+    val contentBounds: State<Rect> get() = contentBoundsState
 
     init {
         thread(name = "nuvio-trailer-mpv", isDaemon = true) { run() }
@@ -72,10 +89,7 @@ internal class NativeMpvSurfacePlayer(
 
     fun setSize(width: Int, height: Int) {
         if (width < MinFrameSide || height < MinFrameSide) return
-        val scale = minOf(1f, MaxFrameWidth.toFloat() / width, MaxFrameHeight.toFloat() / height)
-        val targetWidth = (width * scale).roundToInt().coerceAtLeast(MinFrameSide)
-        val targetHeight = (height * scale).roundToInt().coerceAtLeast(MinFrameSide)
-        requestedSize = (targetWidth.toLong() shl 32) or targetHeight.toLong()
+        requestedSize = (width.toLong() shl 32) or height.toLong()
     }
 
     fun setPaused(paused: Boolean) {
@@ -139,7 +153,6 @@ internal class NativeMpvSurfacePlayer(
         option("volume", volume.toString())
         option("mute", if (muted) "yes" else "no")
         option("pause", if (paused) "yes" else "no")
-        option("panscan", if (fillFrame) "1.0" else "0.0")
         option("cache", "yes")
         option("demuxer-max-bytes", "64MiB")
         option("demuxer-readahead-secs", "2")
@@ -178,6 +191,11 @@ internal class NativeMpvSurfacePlayer(
         var ended = false
         val startedAt = System.nanoTime()
         var lastEndCheckAt = startedAt
+        // In fill mode frames render at the video's own aspect so the crop happens in Compose, not as mpv letterboxing.
+        var videoAspect = 0.0
+        var lastAspectPollAt = 0L
+        var lastBarScanAt = 0L
+        var bars: Rect? = null
 
         while (!disposed) {
             val event = api.mpv_wait_event(mpv, EventWaitSeconds)
@@ -205,9 +223,17 @@ internal class NativeMpvSurfacePlayer(
                 api.mpv_set_property_string(mpv, "volume", appliedVolume.toString())
             }
 
+            val loopNow = System.nanoTime()
+            if (fillFrame && videoAspect <= 0.0 && loopNow - lastAspectPollAt > AspectPollIntervalNanos) {
+                lastAspectPollAt = loopNow
+                videoAspect = readDouble(api, mpv, "video-params/aspect") ?: 0.0
+            }
             val size = requestedSize
-            val width = (size ushr 32).toInt()
-            val height = size.toInt()
+            val (width, height) = when {
+                !fillFrame -> frameSize((size ushr 32).toInt(), size.toInt(), 0.0)
+                videoAspect > 0.0 -> frameSize((size ushr 32).toInt(), size.toInt(), videoAspect)
+                else -> 0 to 0
+            }
             var forceRender = false
             if (width > 0 && height > 0 && (buffers == null || buffers[0].width != width || buffers[0].height != height)) {
                 buffers = arrayOf(allocateBuffer(width, height), allocateBuffer(width, height))
@@ -222,6 +248,23 @@ internal class NativeMpvSurfacePlayer(
                     backIndex = 1 - backIndex
                     frontBuffer = target
                     frameCounter.intValue++
+                    if (fillFrame && loopNow - lastBarScanAt > BarScanIntervalNanos) {
+                        lastBarScanAt = loopNow
+                        scanBars(target)?.let { found ->
+                            val merged = bars?.let { current ->
+                                Rect(
+                                    minOf(current.left, found.left),
+                                    minOf(current.top, found.top),
+                                    minOf(current.right, found.right),
+                                    minOf(current.bottom, found.bottom),
+                                )
+                            } ?: found
+                            if (merged != bars) {
+                                bars = merged
+                                contentBoundsState.value = Rect(merged.left, merged.top, 1f - merged.right, 1f - merged.bottom)
+                            }
+                        }
+                    }
                     if (!ready) {
                         ready = true
                         report("mpv surface ready with first frame ${target.width}x${target.height}", onReady)
@@ -251,6 +294,67 @@ internal class NativeMpvSurfacePlayer(
         val address = bitmap.peekPixels()?.addr ?: 0L
         check(address != 0L) { "trailer frame has no pixel storage" }
         return FrameBuffer(bitmap, Pointer(address), width, height)
+    }
+
+    /** Frame size for a [boxWidth]x[boxHeight] surface; with an [aspect] it covers the box at that aspect. */
+    private fun frameSize(boxWidth: Int, boxHeight: Int, aspect: Double): Pair<Int, Int> {
+        if (boxWidth < MinFrameSide || boxHeight < MinFrameSide) return 0 to 0
+        var width = boxWidth.toDouble()
+        var height = boxHeight.toDouble()
+        if (aspect > 0.0) {
+            height = width / aspect
+            if (height < boxHeight) {
+                height = boxHeight.toDouble()
+                width = height * aspect
+            }
+        }
+        val scale = minOf(1.0, MaxFrameWidth / width, MaxFrameHeight / height)
+        return (width * scale).roundToInt().coerceAtLeast(MinFrameSide) to
+            (height * scale).roundToInt().coerceAtLeast(MinFrameSide)
+    }
+
+    /**
+     * Measures black bars on each side of [frame] as fractions of its size, or null when a side is darker
+     * than [MaxBarFraction] allows (a dark scene or logo card, which says nothing about the bars).
+     */
+    private fun scanBars(frame: FrameBuffer): Rect? {
+        val width = frame.width
+        val height = frame.height
+        val pixels = frame.pixels
+        fun dark(x: Int, y: Int): Boolean {
+            val pixel = pixels.getInt((y.toLong() * width + x) * 4L)
+            return (pixel shr 16 and 0xFF) < BarLumaThreshold &&
+                (pixel shr 8 and 0xFF) < BarLumaThreshold &&
+                (pixel and 0xFF) < BarLumaThreshold
+        }
+        fun rowDark(y: Int) = (0 until BarScanSamples).all { dark(((it + 0.5f) * width / BarScanSamples).toInt(), y) }
+        fun columnDark(x: Int) = (0 until BarScanSamples).all { dark(x, ((it + 0.5f) * height / BarScanSamples).toInt()) }
+        fun measure(limit: Int, isDark: (Int) -> Boolean): Int? {
+            var count = 0
+            while (count <= limit && isDark(count)) count++
+            return if (count > limit) null else count
+        }
+        val rowLimit = (height * MaxBarFraction).toInt()
+        val columnLimit = (width * MaxBarFraction).toInt()
+        val top = measure(rowLimit) { rowDark(it) } ?: return null
+        val bottom = measure(rowLimit) { rowDark(height - 1 - it) } ?: return null
+        val left = measure(columnLimit) { columnDark(it) } ?: return null
+        val right = measure(columnLimit) { columnDark(width - 1 - it) } ?: return null
+        return Rect(
+            left.toFloat() / width,
+            top.toFloat() / height,
+            right.toFloat() / width,
+            bottom.toFloat() / height,
+        )
+    }
+
+    private fun readDouble(api: LibMpv, mpv: Pointer, name: String): Double? {
+        val value = api.mpv_get_property_string(mpv, name) ?: return null
+        return try {
+            value.getString(0L).toDoubleOrNull()
+        } finally {
+            api.mpv_free(value)
+        }
     }
 
     private fun readFlag(api: LibMpv, mpv: Pointer, name: String): Boolean {

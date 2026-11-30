@@ -213,6 +213,7 @@ private fun BackdropArtwork(
                 sourceAudioUrl = heroTrailerSourceAudioUrl,
                 playWhenReady = heroTrailerPlayWhenReady(),
                 muted = heroTrailerMuted,
+                fillFrame = true,
                 modifier = artworkModifier.graphicsLayer {
                     alpha = trailerAlpha
                 },

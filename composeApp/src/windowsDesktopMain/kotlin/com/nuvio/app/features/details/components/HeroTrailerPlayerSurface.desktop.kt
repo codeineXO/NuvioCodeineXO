@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.trailer.desktop.NativeMpvSurfacePlayer
@@ -109,6 +111,12 @@ private fun WindowsMpvTrailerPlayerSession(
         label = "hero_surface_alpha",
     )
 
+    val contentBounds by animateRectAsState(
+        targetValue = player.contentBounds.value,
+        animationSpec = tween(durationMillis = 400),
+        label = "hero_surface_crop",
+    )
+
     BoxWithConstraints(modifier = modifier.clipToBounds()) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx().roundToInt() }
@@ -126,9 +134,31 @@ private fun WindowsMpvTrailerPlayerSession(
             // Reading the tick redraws this canvas whenever the player publishes a new frame.
             player.frameTick.intValue
             val frame = player.currentFrame
-            if (frame != null && surfaceAlpha > 0.001f) {
+            if (frame != null && surfaceAlpha > 0.001f && size.width > 0f && size.height > 0f) {
+                // Center-crop the picture area (black bars removed) so it covers the whole surface.
+                var srcLeft = contentBounds.left * frame.width
+                var srcTop = contentBounds.top * frame.height
+                var srcWidth = contentBounds.width * frame.width
+                var srcHeight = contentBounds.height * frame.height
+                if (fillFrame && srcWidth > 0f && srcHeight > 0f) {
+                    val targetAspect = size.width / size.height
+                    if (srcWidth / srcHeight > targetAspect) {
+                        val cropped = srcHeight * targetAspect
+                        srcLeft += (srcWidth - cropped) / 2f
+                        srcWidth = cropped
+                    } else {
+                        val cropped = srcWidth / targetAspect
+                        srcTop += (srcHeight - cropped) / 2f
+                        srcHeight = cropped
+                    }
+                }
                 drawImage(
                     image = frame,
+                    srcOffset = IntOffset(srcLeft.roundToInt(), srcTop.roundToInt()),
+                    srcSize = IntSize(
+                        srcWidth.roundToInt().coerceIn(1, frame.width - srcLeft.roundToInt()),
+                        srcHeight.roundToInt().coerceIn(1, frame.height - srcTop.roundToInt()),
+                    ),
                     dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                     alpha = surfaceAlpha,
                 )

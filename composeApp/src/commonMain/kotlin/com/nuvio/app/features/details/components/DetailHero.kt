@@ -179,6 +179,7 @@ fun DetailHero(
                             sourceAudioUrl = heroTrailerSourceAudioUrl,
                             playWhenReady = heroTrailerPlayWhenReady(),
                             muted = heroTrailerMuted,
+                            fillFrame = true,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
