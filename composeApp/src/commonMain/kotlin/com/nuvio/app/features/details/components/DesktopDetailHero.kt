@@ -46,6 +46,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.ui.navigationGlassSource
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -141,6 +142,12 @@ fun DesktopDetailBackdrop(
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "desktop_detail_hero_gradient_intensity",
     )
+    // Enhanced flat scrim clears while the trailer is actually playing so the video reads clean.
+    val enhancedScrimAlpha by animateFloatAsState(
+        targetValue = if (heroTrailerReady && heroTrailerPlayWhenReady) 0f else 1f,
+        animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
+        label = "desktop_detail_enhanced_scrim_alpha",
+    )
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -209,7 +216,9 @@ fun DesktopDetailBackdrop(
                 modifier = backdropModifier
                     .navigationGlassSource(zIndex = 0.5f, enabled = enableGlassSource)
                     // Flat scrim matching the stream selection backdrop so the hand-off reads as one surface.
-                    .background(Color.Black.copy(alpha = EnhancedDetailArtworkScrimAlpha)),
+                    .drawBehind {
+                        drawRect(Color.Black.copy(alpha = EnhancedDetailArtworkScrimAlpha * enhancedScrimAlpha))
+                    },
             )
         } else {
             Box(
