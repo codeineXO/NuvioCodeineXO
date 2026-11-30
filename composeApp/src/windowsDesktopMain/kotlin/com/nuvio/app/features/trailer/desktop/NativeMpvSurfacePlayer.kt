@@ -34,6 +34,8 @@ private const val OpaqueAlphaMask = 0xFF000000.toInt()
 private const val AspectPollIntervalNanos = 100_000_000L
 private const val BarScanIntervalNanos = 400_000_000L
 private const val BarScanSamples = 48
+/** How long fill mode holds back the first frame waiting for a non-black frame to measure bars on. */
+private const val BarWaitNanos = 1_500_000_000L
 private const val BarLumaThreshold = 32
 /** Bars larger than this fraction per side are a dark scene or a logo card, not letterboxing. */
 private const val MaxBarFraction = 0.2f
@@ -71,6 +73,7 @@ internal class NativeMpvSurfacePlayer(
 
     private val frameCounter = mutableIntStateOf(0)
     private val contentBoundsState = mutableStateOf(FullFrame)
+    @Volatile private var boundsAtReveal = FullFrame
 
     /** Changes whenever [currentFrame] holds new pixels; read it while drawing to redraw on each frame. */
     val frameTick: IntState get() = frameCounter
@@ -82,6 +85,9 @@ internal class NativeMpvSurfacePlayer(
      * Only narrows below the full frame when the player was created with fillFrame.
      */
     val contentBounds: State<Rect> get() = contentBoundsState
+
+    /** The [contentBounds] in place when the first frame was shown; apply it without animating. */
+    val initialContentBounds: Rect get() = boundsAtReveal
 
     init {
         thread(name = "nuvio-trailer-mpv", isDaemon = true) { run() }
@@ -196,6 +202,7 @@ internal class NativeMpvSurfacePlayer(
         var lastAspectPollAt = 0L
         var lastBarScanAt = 0L
         var bars: Rect? = null
+        var firstFrameAt = 0L
 
         while (!disposed) {
             val event = api.mpv_wait_event(mpv, EventWaitSeconds)
@@ -245,10 +252,8 @@ internal class NativeMpvSurfacePlayer(
             if (buffers != null && (frameAvailable || forceRender)) {
                 val target = buffers[backIndex]
                 if (renderer.render(target)) {
-                    backIndex = 1 - backIndex
-                    frontBuffer = target
-                    frameCounter.intValue++
-                    if (fillFrame && loopNow - lastBarScanAt > BarScanIntervalNanos) {
+                    // Scan every frame until the bars are known so the first visible frame is already cropped.
+                    if (fillFrame && (!ready || loopNow - lastBarScanAt > BarScanIntervalNanos)) {
                         lastBarScanAt = loopNow
                         scanBars(target)?.let { found ->
                             val merged = bars?.let { current ->
@@ -265,7 +270,15 @@ internal class NativeMpvSurfacePlayer(
                             }
                         }
                     }
-                    if (!ready) {
+                    if (firstFrameAt == 0L) firstFrameAt = loopNow
+                    val reveal = ready || !fillFrame || bars != null || loopNow - firstFrameAt > BarWaitNanos
+                    if (reveal) {
+                        backIndex = 1 - backIndex
+                        if (!ready) boundsAtReveal = contentBoundsState.value
+                        frontBuffer = target
+                        frameCounter.intValue++
+                    }
+                    if (!ready && reveal) {
                         ready = true
                         report("mpv surface ready with first frame ${target.width}x${target.height}", onReady)
                     }

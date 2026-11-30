@@ -1,7 +1,8 @@
 package com.nuvio.app.features.details.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,8 +15,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -23,6 +26,7 @@ import androidx.compose.ui.unit.IntSize
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.trailer.desktop.NativeMpvSurfacePlayer
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 actual fun HeroTrailerPlayerSurface(
@@ -112,11 +116,18 @@ private fun WindowsMpvTrailerPlayerSession(
         label = "hero_surface_alpha",
     )
 
-    val contentBounds by animateRectAsState(
-        targetValue = player.contentBounds.value,
-        animationSpec = tween(durationMillis = 400),
-        label = "hero_surface_crop",
-    )
+    // The first measured crop snaps in (it lands before the first frame shows); later refinements animate.
+    val contentBoundsAnim = remember(player) { Animatable(player.contentBounds.value, Rect.VectorConverter) }
+    LaunchedEffect(player) {
+        snapshotFlow { player.contentBounds.value }.collectLatest { target ->
+            if (player.currentFrame == null || target == player.initialContentBounds) {
+                contentBoundsAnim.snapTo(target)
+            } else {
+                contentBoundsAnim.animateTo(target, tween(durationMillis = 400))
+            }
+        }
+    }
+    val contentBounds = contentBoundsAnim.value
 
     BoxWithConstraints(modifier = modifier.clipToBounds()) {
         val density = LocalDensity.current
