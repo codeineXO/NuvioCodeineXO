@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -296,16 +295,6 @@ fun DesktopDetailHero(
             isEnhanced -> Alignment.CenterStart
             else -> Alignment.BottomStart
         }
-        val heroTextShadow = if (isEnhanced) Shadow(
-            color = Color.Black.copy(alpha = 0.78f),
-            offset = Offset(0f, 2f),
-            blurRadius = 8f,
-        ) else null
-        val synopsisTextShadow = if (isEnhanced) Shadow(
-            color = Color.Black.copy(alpha = 0.50f),
-            offset = Offset(0f, 1f),
-            blurRadius = 3f,
-        ) else null
 
         Column(
             modifier = Modifier
@@ -346,7 +335,6 @@ fun DesktopDetailHero(
                         lineHeight = NuvioTokens.LineHeight.displayMd,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = NuvioTokens.LetterSpacing.none,
-                        shadow = heroTextShadow,
                     ),
                     color = colorScheme.onBackground,
                     maxLines = 3,
@@ -358,7 +346,6 @@ fun DesktopDetailHero(
                 meta = meta,
                 showOverallRatings = showOverallRatings && !isMdbListActive,
                 externalRatings = if (isEnhanced && isMdbListActive) meta.externalRatings else emptyList(),
-                textShadow = heroTextShadow,
             )
             if (!isEnhanced && isMdbListActive && meta.externalRatings.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
@@ -376,7 +363,6 @@ fun DesktopDetailHero(
                         fontSize = NuvioTokens.Type.bodyMd,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = NuvioTokens.LetterSpacing.none,
-                        shadow = heroTextShadow,
                     ),
                     color = if (isEnhanced) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -392,7 +378,6 @@ fun DesktopDetailHero(
                         fontSize = if (isEnhanced) NuvioTokens.Type.bodyMd else NuvioTokens.Type.bodyLg,
                         lineHeight = if (isEnhanced) NuvioTokens.LineHeight.bodyMd else NuvioTokens.LineHeight.bodyLg,
                         letterSpacing = NuvioTokens.LetterSpacing.none,
-                        shadow = synopsisTextShadow,
                     ),
                     color = colorScheme.onSurface,
                 )
@@ -475,7 +460,6 @@ private fun DesktopHeroMetaRow(
     meta: MetaDetails,
     showOverallRatings: Boolean,
     externalRatings: List<MetaExternalRating>,
-    textShadow: Shadow? = null,
 ) {
     val metaItems = buildList {
         desktopYearLabel(meta)?.let(::add)
@@ -491,7 +475,6 @@ private fun DesktopHeroMetaRow(
         ageRating = meta.ageRating,
         imdbRating = validImdbRating.takeIf { showOverallRatings },
         imdbId = meta.imdbId ?: meta.id,
-        textShadow = textShadow,
         externalRatings = externalRatings,
         trailingContent = {
             if (ratingState.isAvailable) {
@@ -512,7 +495,6 @@ internal fun DesktopHeroMetaRow(
     imdbRating: String?,
     imdbId: String? = null,
     modifier: Modifier = Modifier,
-    textShadow: Shadow? = null,
     externalRatings: List<MetaExternalRating> = emptyList(),
     trailingContent: @Composable () -> Unit = {},
 ) {
@@ -531,7 +513,6 @@ internal fun DesktopHeroMetaRow(
                     fontSize = NuvioTokens.Type.bodyLg,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = NuvioTokens.LetterSpacing.none,
-                    shadow = textShadow,
                 ),
                 color = colorScheme.onBackground,
                 maxLines = 1,
@@ -553,7 +534,6 @@ internal fun DesktopHeroMetaRow(
                         fontSize = NuvioTokens.Type.bodySm,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = NuvioTokens.LetterSpacing.none,
-                        shadow = textShadow,
                     ),
                     color = colorScheme.onSurfaceVariant,
                 )
@@ -565,7 +545,6 @@ internal fun DesktopHeroMetaRow(
             val imdbTextStyle = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.sp,
-                shadow = textShadow,
             )
             ClickableRatingBadge(url = formatImdbTitleUrl(imdbId)) {
                 ImdbRatingSourceLabel(
