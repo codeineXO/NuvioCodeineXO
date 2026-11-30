@@ -5,6 +5,7 @@ import com.nuvio.app.core.ui.rememberTitleLogosEnabled
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.navigationMotionDuration
 
+import com.nuvio.app.core.ui.excludeFromRemoteNavigation
 import com.nuvio.app.core.ui.remoteNavigationTarget
 import androidx.compose.animation.core.tween
 
@@ -759,7 +760,11 @@ private fun DefaultHomeHeroFrame(
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
                     modifier = Modifier
-                        .remoteNavigationTarget(shape = RoundedCornerShape(40.dp)).clickable(enabled = onItemClick != null) {
+                        .remoteNavigationTarget(
+                            shape = RoundedCornerShape(40.dp),
+                            focusOutlineWidth = 3.dp,
+                            focusOutlineOutset = 3.dp,
+                        ).clickable(enabled = onItemClick != null) {
                             onItemClick?.invoke(currentHeroItem(items, pagerState))
                         },
                     color = MaterialTheme.colorScheme.onBackground,
@@ -1054,7 +1059,7 @@ private fun HeroPageIndicatorRow(
             val activeFraction = heroPageVisibility(pagerState, page)
             Box(
                 modifier = Modifier
-                    .remoteNavigationTarget().clickable {
+                    .excludeFromRemoteNavigation().clickable {
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(heroPageForItem(pagerState.currentPage, index, itemCount), animationSpec = HeroPagerMotion)
                         }
@@ -1224,7 +1229,9 @@ private fun DesktopHeroContentBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .remoteNavigationTarget().clickable(
+            // Keyboard navigation lands on the View Details button only; the block stays mouse-clickable.
+            .then(if (onItemClick != null) Modifier.excludeFromRemoteNavigation() else Modifier.remoteNavigationTarget())
+            .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 enabled = onItemClick != null,
@@ -1325,7 +1332,11 @@ private fun DesktopHeroContentBlock(
                 Surface(
                     modifier = Modifier
                         .height(if (compact) 32.dp else 48.dp)
-                        .remoteNavigationTarget(shape = RoundedCornerShape(40.dp)).clickable { onItemClick(item) },
+                        .remoteNavigationTarget(
+                            shape = RoundedCornerShape(40.dp),
+                            focusOutlineWidth = 3.dp,
+                            focusOutlineOutset = 3.dp,
+                        ).clickable { onItemClick(item) },
                     color = colorScheme.onBackground,
                     contentColor = colorScheme.background,
                     shape = RoundedCornerShape(40.dp),

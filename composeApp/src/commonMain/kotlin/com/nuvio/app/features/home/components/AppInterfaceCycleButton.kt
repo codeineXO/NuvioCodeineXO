@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +88,8 @@ internal fun AppInterfaceCycleButton(
                     role = Role.Button,
                     onClick = onToggle,
                 )
+                // TooltipBox marks the anchor long-clickable, which the global hand-cursor lookup skips.
+                .pointerHoverIcon(PointerIcon.Hand)
                 .semantics {
                     contentDescription = "$actionLabel · $label"
                 },

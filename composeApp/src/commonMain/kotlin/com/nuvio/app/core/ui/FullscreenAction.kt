@@ -76,15 +76,15 @@ internal fun FullscreenActionButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // Inset the custom glyph so its visible bounds match Material icons (~18/24 of the box):
-        // the enter paths span 2..22 of 24, the exit paths fill their whole viewport.
+        // Inset the custom glyph so it reads the same size as the neighbouring Material icons: the
+        // square-cornered enter glyph looks larger than round icons at equal bounds, so inset it too.
         PlayerFullscreenIcon(
             isExit = isActive,
             tint = contentColor.copy(alpha = if (enabled) 1f else 0.38f),
             strokeWidth = 2f,
             modifier = Modifier
                 .size(iconSize)
-                .padding(iconSize * (if (isActive) 3f else 1f) / 24f),
+                .padding(iconSize * 3f / 24f),
         )
     }
 }
