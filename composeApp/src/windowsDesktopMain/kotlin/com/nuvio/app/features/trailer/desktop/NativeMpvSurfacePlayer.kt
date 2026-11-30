@@ -24,8 +24,8 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-private const val MaxFrameWidth = 1920
-private const val MaxFrameHeight = 1080
+private const val MaxFrameWidth = 2560
+private const val MaxFrameHeight = 1440
 private const val MinFrameSide = 16
 private const val FirstFrameTimeoutNanos = 15_000_000_000L
 private const val EventWaitSeconds = 0.008

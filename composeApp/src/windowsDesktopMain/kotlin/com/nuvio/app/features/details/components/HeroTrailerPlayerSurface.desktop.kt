@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -161,6 +162,7 @@ private fun WindowsMpvTrailerPlayerSession(
                     ),
                     dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                     alpha = surfaceAlpha,
+                    filterQuality = FilterQuality.High,
                 )
             }
         }
