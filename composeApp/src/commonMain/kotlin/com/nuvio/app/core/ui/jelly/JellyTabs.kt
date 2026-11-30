@@ -53,6 +53,12 @@ import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.visualNavIndex
 import org.jetbrains.compose.resources.painterResource
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
 
 @Composable
 internal fun JellyTabRow(
@@ -71,13 +77,12 @@ internal fun JellyTabRow(
     val iconModifier = Modifier.size(if (horizontalLabels) iconSize - 10.dp else iconSize)
         .then(if (active && !horizontalLabels) Modifier.gradientMask(palette.accentBrush()) else Modifier)
     val iconTint = if (active) Color.White else color
-    Row(
+    JellyCellRow(
         modifier = modifier.padding(4.dp).clearAndSetSemantics {},
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { item ->
             Box(
-                Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                Modifier.fillMaxHeight().graphicsLayer {
                     val scale = if (active) motion.frame.contentScale else 1f
                     scaleX = scale
                     scaleY = scale
@@ -107,7 +112,7 @@ internal fun JellyTabTargets(
     iconSize: Dp = if (compactSize) 24.dp else 28.dp,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Row(modifier.padding(horizontal = 4.dp).selectableGroup()) {
+    JellyCellRow(modifier.padding(horizontal = 4.dp).selectableGroup()) {
         items.forEachIndexed { index, item ->
             val visualIndex = visualNavIndex(index, items.size, isRtl)
             val onClick = {
@@ -115,7 +120,7 @@ internal fun JellyTabTargets(
                 item.onClick()
             }
             Box(
-                modifier = Modifier.weight(1f).fillMaxHeight()
+                modifier = Modifier.fillMaxHeight()
                     .remoteNavigationTarget(role = if (isDesktop) RemoteNavigationRole.TopBar else null,
                         sidebarEntry = item.selected).selectable(
                         selected = item.selected,
@@ -147,6 +152,27 @@ internal fun JellyTabTargets(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Equal-width cells at exact fractional positions, matching the pill math (unlike Row weights, which round per pixel). */
+@Composable
+private fun JellyCellRow(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val cell = width.toFloat() / measurables.size.coerceAtLeast(1)
+        val cellPx = cell.roundToInt()
+        val placeables = measurables.map { it.measure(Constraints.fixed(cellPx, height)) }
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        layout(width, height) {
+            placeables.forEachIndexed { i, p ->
+                val x = i * cell + (cell - cellPx) / 2f
+                val mirrored = if (rtl) width - x - cellPx else x
+                val ix = floor(mirrored).toInt()
+                p.placeWithLayer(ix, 0) { translationX = mirrored - ix }
             }
         }
     }
@@ -203,14 +229,42 @@ private fun JellyTabContent(
         ) { measurables, constraints ->
             val iconPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
             val gap = 6.dp.roundToPx()
+            // Measure the label at its natural width while the bar animates; constraining it to the
+            // growing cell re-ellipsized the text every frame, which read as vibration.
+            val labelMaxWidth = if (labelFraction >= 1f && constraints.hasBoundedWidth) {
+                (constraints.maxWidth - iconPlaceable.width - gap).coerceAtLeast(0)
+            } else {
+                Constraints.Infinity
+            }
             val labelPlaceable = measurables[1].measure(
-                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (constraints.maxWidth - iconPlaceable.width - gap).coerceAtLeast(0)),
+                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = labelMaxWidth),
             )
-            val width = iconPlaceable.width + ((labelPlaceable.width + gap) * labelFraction).roundToInt()
+            val contentWidth = iconPlaceable.width + (labelPlaceable.width + gap) * labelFraction
+            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else ceil(contentWidth).toInt()
+            val visibleContent = contentWidth.coerceAtMost(width.toFloat())
+            val start = (width - visibleContent) / 2f
+            val labelVisible = (visibleContent - iconPlaceable.width - gap).coerceAtLeast(0f)
             val height = maxOf(iconPlaceable.height, labelPlaceable.height)
-            layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
-                iconPlaceable.placeRelative(0, (height - iconPlaceable.height) / 2)
-                labelPlaceable.placeRelative(iconPlaceable.width + gap, (height - labelPlaceable.height) / 2)
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            layout(width, constraints.constrainHeight(height)) {
+                // Positions stay fractional (layer translation) so centering doesn't snap per pixel.
+                fun Placeable.placeAt(x: Float, clipWidth: Float? = null) {
+                    val mirrored = if (rtl) width - x - this.width else x
+                    val ix = floor(mirrored).toInt()
+                    placeWithLayer(ix, (height - this.height) / 2) {
+                        translationX = mirrored - ix
+                        if (clipWidth != null) {
+                            clip = true
+                            val w = clipWidth
+                            shape = GenericShape { size, dir ->
+                                val left = if (dir == LayoutDirection.Rtl) size.width - w else 0f
+                                addRect(Rect(left, 0f, left + w, size.height))
+                            }
+                        }
+                    }
+                }
+                iconPlaceable.placeAt(start)
+                labelPlaceable.placeAt(start + iconPlaceable.width + gap, labelVisible)
             }
         }
     } else {
