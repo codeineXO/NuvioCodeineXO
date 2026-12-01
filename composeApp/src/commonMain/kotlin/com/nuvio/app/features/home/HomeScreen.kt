@@ -1421,6 +1421,10 @@ internal fun rememberHomeContinueWatchingItems(
     }
     val metaProviderKey = addonSignals.metaProviderKey
     val metaProviderReadinessKey = addonSignals.metaProviderReadinessKey
+    val hideFillerEpisodes by remember {
+        com.nuvio.app.features.anime.AnimeFillerSettingsRepository.ensureLoaded()
+        com.nuvio.app.features.anime.AnimeFillerSettingsRepository.hideFillers
+    }.collectAsStateWithLifecycle()
     var nextUpResolutionRetryAttempt by remember(
         activeProfileId,
         effectiveWatchProgressSource,
@@ -1429,6 +1433,7 @@ internal fun rememberHomeContinueWatchingItems(
         metaProviderReadinessKey,
         networkCondition,
         preferences.showUnairedNextUp,
+        hideFillerEpisodes,
         preferences.upNextFromFurthestEpisode,
         preferences.dismissedNextUpKeys,
         cwCacheGeneration,
@@ -1445,6 +1450,7 @@ internal fun rememberHomeContinueWatchingItems(
         networkCondition,
         nextUpResolutionRetryAttempt,
         preferences.showUnairedNextUp,
+        hideFillerEpisodes,
         preferences.upNextFromFurthestEpisode,
         preferences.dismissedNextUpKeys,
         watchProgressSeedKey,

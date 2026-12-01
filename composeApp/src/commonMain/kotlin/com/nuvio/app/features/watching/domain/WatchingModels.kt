@@ -39,6 +39,8 @@ data class WatchingReleasedEpisode(
     val thumbnail: String? = null,
     val releasedDate: String? = null,
     val available: Boolean = true,
+    /** Pure filler (not mixed canon). */
+    val isFiller: Boolean = false,
 )
 
 data class WatchingCompletedEpisode(

@@ -74,6 +74,7 @@ fun nextReleasedEpisodeAfter(
     episodeNumber: Int?,
     todayIsoDate: String,
     showUnairedNextUp: Boolean = false,
+    skipFillers: Boolean = false,
 ): WatchingReleasedEpisode? {
     val sortedEpisodes = episodes.sortedWith(
         compareBy<WatchingReleasedEpisode>({ normalizeSeasonNumber(it.seasonNumber) }, { it.episodeNumber ?: 0 }),
@@ -113,7 +114,7 @@ fun nextReleasedEpisodeAfter(
                 available = episode.available,
             )
         }
-    return candidates.firstOrNull { normalizeSeasonNumber(it.seasonNumber) > 0 }
+    return candidates.firstOrNull { normalizeSeasonNumber(it.seasonNumber) > 0 && !(skipFillers && it.isFiller) }
 }
 
 fun decideSeriesPrimaryAction(
@@ -126,6 +127,7 @@ fun decideSeriesPrimaryAction(
     showUnairedNextUp: Boolean = false,
     defaultVideoId: String? = null,
     allowRewatch: Boolean = false,
+    skipFillers: Boolean = false,
 ): WatchingSeriesPrimaryAction? {
     val resumeRecord = resumeProgressForSeries(
         content = content,
@@ -150,6 +152,7 @@ fun decideSeriesPrimaryAction(
             episodeNumber = latestCompletedEpisode.episodeNumber,
             todayIsoDate = todayIsoDate,
             showUnairedNextUp = showUnairedNextUp,
+            skipFillers = skipFillers,
         )
     } else {
         null

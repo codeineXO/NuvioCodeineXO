@@ -12,6 +12,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +40,24 @@ fun FillerBadge(
             modifier = modifier,
         )
     }
+}
+
+/** Filler/mixed badge for an episode known only by meta id + season/episode (e.g. Continue Watching). */
+@Composable
+fun EpisodeFillerMarker(
+    metaId: String,
+    season: Int?,
+    episode: Int?,
+    modifier: Modifier = Modifier,
+) {
+    remember { AnimeFillerSettingsRepository.ensureLoaded() }
+    val enabled by AnimeFillerSettingsRepository.enabled.collectAsState()
+    val markers by AnimeFillerRepository.episodeMarkers.collectAsState()
+    if (!enabled) return
+    val isMixed = remember(markers, metaId, season, episode) {
+        AnimeFillerRepository.markerFor(markers, metaId, season, episode)
+    } ?: return
+    FillerBadge(modifier = modifier, isMixed = isMixed)
 }
 
 @Composable

@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.nuvio.app.features.shuffle.ShuffleBadge
+import com.nuvio.app.features.anime.EpisodeFillerMarker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -856,16 +857,23 @@ private fun ContinueWatchingCard(
             verticalArrangement = Arrangement.spacedBy(cardMetrics.textGap),
         ) {
             if (episodeCode != null) {
-                Text(
-                    text = episodeCode,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = cardMetrics.metaTextSize,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = episodeCode,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = cardMetrics.metaTextSize,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    EpisodeFillerMarker(item.parentMetaId, item.seasonNumber, item.episodeNumber)
+                }
             }
             Text(
                 text = item.title,
@@ -1068,16 +1076,23 @@ private fun ContinueWatchingWideCard(
                         UpNextBadge(item = item, text = badgeText, compact = isCompact, textSize = layout.wideBadgeTextSize)
                     }
                 }
-                Text(
-                    text = wideMetaLine,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = layout.wideMetaSize,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = wideMetaLine,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = layout.wideMetaSize,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    EpisodeFillerMarker(item.parentMetaId, item.seasonNumber, item.episodeNumber)
+                }
                 if (episodeTitle != null) {
                     Text(
                         text = episodeTitle,
@@ -1204,6 +1219,14 @@ private fun ContinueWatchingPosterCard(
                     UpNextBadge(item = item, text = badgeText, compact = true, textSize = layout.posterBadgeTextSize)
                 }
             }
+            EpisodeFillerMarker(
+                metaId = item.parentMetaId,
+                season = item.seasonNumber,
+                episode = item.episodeNumber,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 8.dp, bottom = if (item.progressFraction > 0f) 44.dp else 8.dp),
+            )
             if (item.progressFraction > 0f) {
                 Box(
                     modifier = Modifier

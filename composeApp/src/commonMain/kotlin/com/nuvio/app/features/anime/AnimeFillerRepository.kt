@@ -7,6 +7,10 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.player.skip.SimklIdResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -32,6 +36,12 @@ object AnimeFillerRepository {
     private val memoryCache = BoundedCacheMap<String, AnimeFillerEpisodes>(64)
     // AnimeFillerList shows directory cache: normalized title -> slug
     private var aflShowsCache: Map<String, String>? = null
+
+    // Per-title episode markers ("season:episode" -> isMixed), shared with surfaces that only
+    // know a meta id + episode (e.g. Continue Watching). Persisted so they survive restarts.
+    private val _episodeMarkers = MutableStateFlow<Map<String, Map<String, Boolean>>>(emptyMap())
+    val episodeMarkers: StateFlow<Map<String, Map<String, Boolean>>> = _episodeMarkers.asStateFlow()
+    private val diskMarkerCache = BoundedCacheMap<String, Map<String, Boolean>>(128)
 
     private const val AFL_BASE_URL = "https://www.animefillerlist.com"
     private const val JIKAN_BASE_URL = "https://api.jikan.moe/v4"
@@ -133,12 +143,64 @@ object AnimeFillerRepository {
             }
         }
 
+        recordEpisodeMarkers(listOfNotNull(meta.id, fallbackItemId), updatedVideos)
+
         log.d {
             "Tagged ${updatedVideos.count { it.isFiller }} filler and " +
                 "${updatedVideos.count { it.isMixed }} mixed episodes for ${meta.name} (id=${meta.id})"
         }
         meta.copy(videos = updatedVideos)
     }
+
+    /** Filler marker for an episode of [metaId]: null = none, false = filler, true = mixed. */
+    fun markerFor(
+        markers: Map<String, Map<String, Boolean>>,
+        metaId: String,
+        season: Int?,
+        episode: Int?,
+    ): Boolean? {
+        if (season == null || episode == null || metaId.isBlank()) return null
+        val byEpisode = markers[metaId] ?: loadDiskMarkers(metaId) ?: return null
+        return byEpisode["$season:$episode"]
+    }
+
+    private fun loadDiskMarkers(metaId: String): Map<String, Boolean>? {
+        diskMarkerCache[metaId]?.let { return it }
+        val payload = AnimeFillerStorage.getCachedFillers(markerStorageKey(metaId))
+            ?: return emptyMap<String, Boolean>().also { diskMarkerCache[metaId] = it }
+        val parsed = buildMap {
+            payload.split("|").forEach { part ->
+                val isMixed = when {
+                    part.startsWith("f=") -> false
+                    part.startsWith("m=") -> true
+                    else -> return@forEach
+                }
+                part.substring(2).split(",").filter { it.isNotBlank() }.forEach { put(it.trim(), isMixed) }
+            }
+        }
+        diskMarkerCache[metaId] = parsed
+        return parsed
+    }
+
+    private fun recordEpisodeMarkers(metaIds: List<String>, videos: List<MetaVideo>) {
+        val markers = videos.mapNotNull { video ->
+            val season = video.season ?: return@mapNotNull null
+            val episode = video.episode ?: return@mapNotNull null
+            when {
+                video.isMixed -> "$season:$episode" to true
+                video.isFiller -> "$season:$episode" to false
+                else -> null
+            }
+        }.toMap()
+        val ids = metaIds.map(String::trim).filter(String::isNotBlank).distinct()
+        if (ids.isEmpty() || ids.all { _episodeMarkers.value[it] == markers }) return
+        _episodeMarkers.update { it + ids.associateWith { markers } }
+        val payload = "f=" + markers.filterValues { !it }.keys.joinToString(",") +
+            "|m=" + markers.filterValues { it }.keys.joinToString(",")
+        ids.forEach { AnimeFillerStorage.saveCachedFillers(markerStorageKey(it), payload) }
+    }
+
+    private fun markerStorageKey(metaId: String) = "markers:$metaId"
 
     private suspend fun fetchFillerEpisodes(
         meta: MetaDetails,

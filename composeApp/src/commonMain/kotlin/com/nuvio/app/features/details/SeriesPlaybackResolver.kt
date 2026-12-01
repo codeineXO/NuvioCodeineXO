@@ -1,5 +1,6 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.features.anime.AnimeFillerSettingsRepository
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.normalizeWatchedMarkedAtEpochMs
 import com.nuvio.app.features.watched.watchedItemKey
@@ -127,7 +128,8 @@ internal fun MetaDetails.nextReleasedEpisodeAfter(
                 available = episode.available,
             )
         }
-    return candidates.firstOrNull { normalizeSeasonNumber(it.season) > 0 }
+    val skipFillers = shouldSkipFillerEpisodes()
+    return candidates.firstOrNull { normalizeSeasonNumber(it.season) > 0 && !(skipFillers && it.isPureFiller()) }
 }
 
 internal data class SeriesPrimaryAction(
@@ -198,6 +200,7 @@ internal fun MetaDetails.seriesPrimaryAction(
         showUnairedNextUp = showUnairedNextUp,
         defaultVideoId = defaultVideoId,
         allowRewatch = allowRewatch,
+        skipFillers = shouldSkipFillerEpisodes(),
     )?.toLegacySeriesPrimaryAction()
 
 internal fun MetaVideo.playLabel(): String =
@@ -243,6 +246,7 @@ private fun MetaVideo.toDomainReleasedEpisode(): WatchingReleasedEpisode =
         thumbnail = thumbnail,
         releasedDate = released,
         available = available,
+        isFiller = isPureFiller(),
     )
 
 private fun WatchProgressEntry.toDomainProgressRecord(): WatchingProgressRecord =
@@ -283,3 +287,9 @@ private fun WatchingCompletedEpisode.toLegacyCompletedEpisode(): CompletedSeries
         episodeNumber = episodeNumber,
         markedAtEpochMs = markedAtEpochMs,
     )
+
+private fun MetaVideo.isPureFiller(): Boolean = isFiller && !isMixed
+
+/** Next-up / primary actions skip pure filler episodes while "hide fillers" is on. */
+private fun shouldSkipFillerEpisodes(): Boolean =
+    AnimeFillerSettingsRepository.snapshot() && AnimeFillerSettingsRepository.snapshotHideFillers()
