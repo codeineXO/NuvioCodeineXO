@@ -2153,7 +2153,8 @@
     <string name="details_episode_badge_file">FILE</string>
     <string name="downloads_enqueue_missing_url">No direct stream link available</string>
     <string name="downloads_enqueue_replaced">Replaced previous download</string>
-    <string name="downloads_enqueue_started">Download started</string>
+    <string name="downloads_enqueue_started">Download queued</string>
+    <string name="downloads_failed_toast">Download failed: %1$s</string>
     <string name="downloads_enqueue_unsupported_format">Unsupported stream format for downloads</string>
     <string name="downloads_error_empty_body">Empty response body</string>
     <string name="downloads_error_finalize_failed">Failed to finalize download file</string>

@@ -7,7 +7,10 @@ import com.nuvio.app.features.player.classificationFilename
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.streams.StreamItem
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -26,6 +29,10 @@ object DownloadsRepository {
 
     private val _hasUnseenCompleted = MutableStateFlow(false)
     val hasUnseenCompleted: StateFlow<Boolean> = _hasUnseenCompleted.asStateFlow()
+
+    /** Emits an item each time it ends up Failed after all retry attempts. */
+    private val _failures = MutableSharedFlow<DownloadItem>(extraBufferCapacity = 8)
+    val failures: SharedFlow<DownloadItem> = _failures.asSharedFlow()
 
     private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
     private var hasLoaded = false
@@ -417,6 +424,11 @@ object DownloadsRepository {
                             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                         )
                     }
+                }
+                if (current?.status == DownloadStatus.Downloading) {
+                    _uiState.value.items.firstOrNull { it.id == item.id }
+                        ?.takeIf { it.status == DownloadStatus.Failed }
+                        ?.let { _failures.tryEmit(it) }
                 }
             },
             onPaused = {

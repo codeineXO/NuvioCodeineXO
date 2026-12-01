@@ -129,6 +129,7 @@ import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.failureToastMessage
 import com.nuvio.app.features.home.AppInterface
 import com.nuvio.app.features.home.ContinueWatchingScreen
 import com.nuvio.app.features.home.HomeCatalogSection
@@ -2827,6 +2828,12 @@ internal fun MainAppContent(
             // One loading screen for the whole way from the stream page into the player, drawn above both.
             if (isDesktop) {
                 PlaybackLoadingCoverHost(modifier = Modifier.zIndex(16f))
+            }
+
+            LaunchedEffect(Unit) {
+                DownloadsRepository.failures.collect { failed ->
+                    NuvioToastController.show(failed.failureToastMessage(), durationMillis = 4000L)
+                }
             }
 
             NuvioToastHost(

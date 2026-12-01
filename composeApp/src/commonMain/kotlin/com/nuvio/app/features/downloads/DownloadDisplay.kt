@@ -6,6 +6,8 @@ import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.home_continue_watching_hours_minutes_left
 import nuvio.composeapp.generated.resources.home_continue_watching_minutes_left
+import nuvio.composeapp.generated.resources.downloads_failed_toast
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 internal const val DownloadTextSeparator = " • "
@@ -24,6 +26,13 @@ internal fun DownloadItem.landscapeArtwork(): String? =
 
 internal fun DownloadItem.episodeCode(): String? =
     if (isEpisode) localizedSeasonEpisodeCode(seasonNumber, episodeNumber) else null
+
+internal suspend fun DownloadItem.failureToastMessage(): String {
+    val name = listOfNotNull(title.trim().takeIf { it.isNotBlank() }, episodeCode())
+        .joinToString(" ")
+        .ifBlank { streamTitle }
+    return getString(Res.string.downloads_failed_toast, name)
+}
 
 internal fun DownloadItem.episodeLabel(): String? {
     val code = episodeCode() ?: return null
