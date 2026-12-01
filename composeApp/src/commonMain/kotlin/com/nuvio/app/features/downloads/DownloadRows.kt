@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -35,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.DarkGlassPanelContent
 import com.nuvio.app.core.ui.navigationGlass
 import com.nuvio.app.core.ui.remoteNavigationTarget
+import com.nuvio.app.core.ui.secondaryClick
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.gradientMask
@@ -127,8 +127,8 @@ internal fun DownloadedShowRow(
     sizeBytes: Long,
     downloadingCount: Int,
     onOpen: () -> Unit,
+    onOpenActions: () -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
     DownloadRow(
         artwork = {
             DownloadPoster(item = cover)
@@ -140,19 +140,14 @@ internal fun DownloadedShowRow(
             formatBytes(sizeBytes),
         ).joinToString(DownloadTextSeparator),
         onClick = onOpen,
-        onLongClick = null,
+        onLongClick = onOpenActions,
         footer = {
             if (downloadingCount > 0) {
                 StatusText(text = stringResource(Res.string.downloads_downloading_count, downloadingCount))
             }
         },
         trailing = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = tokens.colors.textMuted,
-                modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12),
-            )
+            MoreActionsButton(onClick = onOpenActions)
         },
     )
 }
@@ -203,6 +198,7 @@ private fun DownloadRow(
             .fillMaxWidth()
             .navigationGlass(shape = rowShape, panel = true, backgroundOnly = true)
             .remoteNavigationTarget(shape = rowShape)
+            .secondaryClick(onLongClick?.takeIf { !locationBusy })
             .combinedClickable(enabled = !locationBusy, onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s8),
         horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),

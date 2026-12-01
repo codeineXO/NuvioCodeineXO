@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,6 +38,11 @@ import nuvio.composeapp.generated.resources.action_resume
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_action_pause
 import nuvio.composeapp.generated.resources.cw_action_go_to_details
+import nuvio.composeapp.generated.resources.downloads_delete_all_episodes
+import nuvio.composeapp.generated.resources.downloads_episodes
+import nuvio.composeapp.generated.resources.downloads_view_episodes
+import nuvio.composeapp.generated.resources.media_series
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,10 +121,89 @@ internal fun DownloadActionSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DownloadShowActionSheet(
+    episodes: List<DownloadItem>,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onDeleteAll: () -> Unit,
+) {
+    val cover = episodes.firstOrNull() ?: return
+    val tokens = MaterialTheme.nuvio
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
+
+    fun dismissAfter(action: () -> Unit) {
+        action()
+        coroutineScope.launch {
+            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+        }
+    }
+
+    NuvioModalBottomSheet(
+        onDismissRequest = {
+            coroutineScope.launch {
+                dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+            }
+        },
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = nuvioSafeBottomPadding(tokens.spacing.screenHorizontal)),
+        ) {
+            val sizeBytes = episodes.sumOf { it.sizeOnDiskBytes }
+            DownloadSheetHeaderContent(
+                item = cover,
+                secondary = listOf(
+                    stringResource(Res.string.media_series),
+                    pluralStringResource(Res.plurals.downloads_episodes, episodes.size, episodes.size),
+                ).joinToString(DownloadTextSeparator),
+                meta = formatBytes(sizeBytes).takeIf { sizeBytes > 0L },
+            )
+            NuvioBottomSheetDivider()
+            NuvioBottomSheetActionRow(
+                icon = Icons.Rounded.Folder,
+                title = stringResource(Res.string.downloads_view_episodes),
+                onClick = { dismissAfter(onOpen) },
+            )
+            NuvioBottomSheetActionRow(
+                icon = Icons.Rounded.Info,
+                title = stringResource(Res.string.cw_action_go_to_details),
+                onClick = { dismissAfter(onOpenDetails) },
+            )
+            NuvioBottomSheetActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                title = stringResource(Res.string.downloads_delete_all_episodes),
+                onClick = { dismissAfter(onDeleteAll) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun DownloadSheetHeader(
     item: DownloadItem,
     watchStatus: DownloadWatchStatus,
+) {
+    DownloadSheetHeaderContent(
+        item = item,
+        secondary = item.episodeLabel(),
+        meta = listOfNotNull(
+            formatBytes(item.sizeOnDiskBytes).takeIf { item.sizeOnDiskBytes > 0L },
+            item.providerName.takeIf { it.isNotBlank() },
+        ).joinToString(DownloadTextSeparator),
+    )
+}
+
+@Composable
+private fun DownloadSheetHeaderContent(
+    item: DownloadItem,
+    secondary: String?,
+    meta: String?,
 ) {
     val tokens = MaterialTheme.nuvio
     Row(
@@ -140,7 +225,7 @@ private fun DownloadSheetHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            item.episodeLabel()?.let { label ->
+            secondary?.let { label ->
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyMedium,
@@ -149,16 +234,15 @@ private fun DownloadSheetHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = listOfNotNull(
-                    formatBytes(item.sizeOnDiskBytes).takeIf { item.sizeOnDiskBytes > 0L },
-                    item.providerName.takeIf { it.isNotBlank() },
-                ).joinToString(DownloadTextSeparator),
-                style = MaterialTheme.nuvioTypeScale.bodySm,
-                color = tokens.colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!meta.isNullOrBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.nuvioTypeScale.bodySm,
+                    color = tokens.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

@@ -312,16 +312,22 @@ object DownloadsRepository {
         if (restored.status == DownloadStatus.Downloading) startDownload(restored)
     }
 
-    fun cancelDownload(downloadId: String) {
+    fun cancelDownload(downloadId: String) = cancelDownloads(listOf(downloadId))
+
+    fun cancelDownloads(downloadIds: Collection<String>) {
         if (DownloadLocation.operationsBlocked) return
         ensureLoaded()
-        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
+        val ids = downloadIds.toSet()
+        val targets = _uiState.value.items.filter { it.id in ids }
+        if (targets.isEmpty()) return
 
-        activeHandles.remove(downloadId)?.cancel()
-        DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
-        DownloadsPlatformDownloader.removePartialFile(item.fileName)
+        targets.forEach { item ->
+            activeHandles.remove(item.id)?.cancel()
+            DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
+            DownloadsPlatformDownloader.removePartialFile(item.fileName)
+        }
 
-        publish(_uiState.value.items.filterNot { it.id == downloadId })
+        publish(_uiState.value.items.filterNot { it.id in ids })
         persist()
     }
 

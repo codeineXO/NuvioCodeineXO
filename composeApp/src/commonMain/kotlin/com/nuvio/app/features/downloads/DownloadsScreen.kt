@@ -90,6 +90,20 @@ import nuvio.composeapp.generated.resources.downloads_open_directory_failed
 import nuvio.composeapp.generated.resources.downloads_pause_all
 import nuvio.composeapp.generated.resources.downloads_resume_all
 import nuvio.composeapp.generated.resources.downloads_section_active
+import nuvio.composeapp.generated.resources.action_clear
+import nuvio.composeapp.generated.resources.downloads_no_results
+import nuvio.composeapp.generated.resources.downloads_delete_series_message
+import nuvio.composeapp.generated.resources.downloads_search_placeholder
+import nuvio.composeapp.generated.resources.library_type_all
+import nuvio.composeapp.generated.resources.media_movies
+import nuvio.composeapp.generated.resources.media_series
+import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioDropdownChip
+import com.nuvio.app.core.ui.NuvioDropdownOption
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import nuvio.composeapp.generated.resources.library_filter_type
 import nuvio.composeapp.generated.resources.downloads_section_downloaded
 import nuvio.composeapp.generated.resources.downloads_show_downloads
 import nuvio.composeapp.generated.resources.downloads_titles
@@ -133,6 +147,10 @@ fun DownloadsScreen(
     var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
     var actionsItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showActionsId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteShowId by rememberSaveable { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf(DownloadsFilter.All) }
+    var query by rememberSaveable { mutableStateOf("") }
     val speeds = rememberDownloadSpeeds(uiState.items)
     val watchStatusOf = remember(watchProgressState, watchedState) {
         { item: DownloadItem -> item.watchStatus(watchProgressState) }
@@ -208,6 +226,11 @@ fun DownloadsScreen(
                 if (showId == null) {
                     downloadsRootContent(
                         items = uiState.items,
+                        filter = filter,
+                        query = query,
+                        onFilterChange = { filter = it },
+                        onQueryChange = { query = it },
+                        onOpenShowActions = { showActionsId = it.parentMetaId },
                         speeds = speeds,
                         watchStatusOf = watchStatusOf,
                         onPlay = onOpenDownload,
@@ -245,7 +268,8 @@ fun DownloadsScreen(
     val deleteItem = deleteItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
     if (deleteItem != null) {
         DeleteDownloadDialog(
-            item = deleteItem,
+            name = listOfNotNull(deleteItem.title, deleteItem.episodeCode()).joinToString(" "),
+            sizeBytes = deleteItem.sizeOnDiskBytes,
             onConfirm = {
                 DownloadsRepository.cancelDownload(deleteItem.id)
                 deleteItemId = null
@@ -253,10 +277,115 @@ fun DownloadsScreen(
             onDismiss = { deleteItemId = null },
         )
     }
+
+    val showActionsEpisodes = showActionsId?.let { id -> uiState.items.showEpisodes(id) }.orEmpty()
+    val deleteShowEpisodes = deleteShowId?.let { id -> uiState.items.showEpisodes(id) }.orEmpty()
+    // Clear series menu/dialog state once the series has no episodes left, so it can't reopen later.
+    LaunchedEffect(showActionsEpisodes.isEmpty(), deleteShowEpisodes.isEmpty()) {
+        if (showActionsEpisodes.isEmpty()) showActionsId = null
+        if (deleteShowEpisodes.isEmpty()) deleteShowId = null
+    }
+    DownloadShowActionSheet(
+        episodes = showActionsEpisodes,
+        onDismiss = { showActionsId = null },
+        onOpen = {
+            showActionsEpisodes.firstOrNull()?.let { item ->
+                onNavigateToShow?.invoke(item.parentMetaId, item.title) ?: run { selectedShowId = item.parentMetaId }
+            }
+        },
+        onOpenDetails = { showActionsEpisodes.firstOrNull()?.let(onOpenDetails) },
+        onDeleteAll = { deleteShowId = showActionsId },
+    )
+
+    if (deleteShowEpisodes.isNotEmpty()) {
+        DeleteDownloadDialog(
+            name = deleteShowEpisodes.first().title,
+            sizeBytes = deleteShowEpisodes.sumOf { it.sizeOnDiskBytes },
+            message = pluralStringResource(
+                Res.plurals.downloads_delete_series_message,
+                deleteShowEpisodes.size,
+                deleteShowEpisodes.size,
+                formatBytes(deleteShowEpisodes.sumOf { it.sizeOnDiskBytes }),
+            ),
+            onConfirm = {
+                DownloadsRepository.cancelDownloads(deleteShowEpisodes.map { it.id })
+                deleteShowId = null
+            },
+            onDismiss = { deleteShowId = null },
+        )
+    }
 }
+
+private fun List<DownloadItem>.showEpisodes(showId: String): List<DownloadItem> =
+    filter { it.isEpisode && it.parentMetaId == showId }.sortedForSeriesDownloads()
+
+internal enum class DownloadsFilter { All, Movies, Series }
+
+private fun DownloadItem.matches(filter: DownloadsFilter, query: String): Boolean {
+    val typeMatches = when (filter) {
+        DownloadsFilter.All -> true
+        DownloadsFilter.Movies -> !isEpisode
+        DownloadsFilter.Series -> isEpisode
+    }
+    return typeMatches && (query.isBlank() || title.contains(query.trim(), ignoreCase = true))
+}
+
+@Composable
+private fun DownloadsControls(
+    filter: DownloadsFilter,
+    query: String,
+    onFilterChange: (DownloadsFilter) -> Unit,
+    onQueryChange: (String) -> Unit,
+) {
+    val options = DownloadsFilter.entries.map { option ->
+        NuvioDropdownOption(key = option.name, label = option.label())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
+        NuvioInputField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = stringResource(Res.string.downloads_search_placeholder),
+            useGlass = isDesktop,
+            trailingContent = if (query.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.action_clear))
+                    }
+                }
+            } else {
+                null
+            },
+        )
+        NuvioDropdownChip(
+            useGlass = isDesktop,
+            title = stringResource(Res.string.library_filter_type),
+            label = filter.label(),
+            selectedKey = filter.name,
+            options = options,
+            onSelected = { option -> onFilterChange(DownloadsFilter.valueOf(option.key)) },
+        )
+    }
+}
+
+@Composable
+private fun DownloadsFilter.label(): String = stringResource(
+    when (this) {
+        DownloadsFilter.All -> Res.string.library_type_all
+        DownloadsFilter.Movies -> Res.string.media_movies
+        DownloadsFilter.Series -> Res.string.media_series
+    },
+)
 
 private fun LazyListScope.downloadsRootContent(
     items: List<DownloadItem>,
+    filter: DownloadsFilter,
+    query: String,
+    onFilterChange: (DownloadsFilter) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onOpenShowActions: (DownloadItem) -> Unit,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
@@ -269,6 +398,24 @@ private fun LazyListScope.downloadsRootContent(
                 title = stringResource(Res.string.downloads_empty_title),
                 message = stringResource(Res.string.downloads_empty_message),
             )
+        }
+        return
+    }
+
+    item(key = "controls") {
+        DownloadsControls(
+            filter = filter,
+            query = query,
+            onFilterChange = onFilterChange,
+            onQueryChange = onQueryChange,
+        )
+    }
+
+    @Suppress("NAME_SHADOWING")
+    val items = items.filter { it.matches(filter, query) }
+    if (items.isEmpty()) {
+        item(key = "no_results") {
+            DownloadsEmptyState(title = stringResource(Res.string.downloads_no_results))
         }
         return
     }
@@ -320,7 +467,13 @@ private fun LazyListScope.downloadsRootContent(
 
     if (entries.isNotEmpty()) {
         item(key = "downloaded_header") {
-            SectionHeader(title = stringResource(Res.string.downloads_section_downloaded))
+            SectionHeader(
+                title = if (filter == DownloadsFilter.All) {
+                    stringResource(Res.string.downloads_section_downloaded)
+                } else {
+                    filter.label()
+                },
+            )
         }
         items(items = entries, key = { it.key }) { entry ->
             when (entry) {
@@ -330,13 +483,17 @@ private fun LazyListScope.downloadsRootContent(
                     onPlay = { onPlay(entry.item) },
                     onOpenActions = { onOpenActions(entry.item) },
                 )
-                is DownloadedEntry.Show -> DownloadedShowRow(
-                    cover = entry.episodes.first(),
-                    episodeCount = entry.episodes.size,
-                    sizeBytes = entry.episodes.sumOf { it.sizeOnDiskBytes },
-                    downloadingCount = entry.downloadingCount,
-                    onOpen = { onOpenShow(entry.episodes.first()) },
-                )
+                is DownloadedEntry.Show -> {
+                    val cover = entry.episodes.first()
+                    DownloadedShowRow(
+                        cover = cover,
+                        episodeCount = entry.episodes.size,
+                        sizeBytes = entry.episodes.sumOf { it.sizeOnDiskBytes },
+                        downloadingCount = entry.downloadingCount,
+                        onOpen = { onOpenShow(cover) },
+                        onOpenActions = { onOpenShowActions(cover) },
+                    )
+                }
             }
         }
     }
@@ -558,15 +715,15 @@ private fun DownloadsEmptyState(
 
 @Composable
 private fun DeleteDownloadDialog(
-    item: DownloadItem,
+    name: String,
+    sizeBytes: Long,
+    message: String? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val name = listOfNotNull(item.title, item.episodeCode()).joinToString(" ")
-    val sizeBytes = item.sizeOnDiskBytes
     NuvioStatusModal(
         title = stringResource(Res.string.downloads_delete_title, name),
-        message = if (sizeBytes > 0L) {
+        message = message ?: if (sizeBytes > 0L) {
             stringResource(Res.string.downloads_delete_message, formatBytes(sizeBytes))
         } else {
             stringResource(Res.string.action_delete_confirm_message)

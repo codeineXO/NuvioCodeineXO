@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_search_placeholder">Search downloads</string>
+    <string name="downloads_no_results">No matching downloads</string>
+    <string name="downloads_view_episodes">View episodes</string>
+    <string name="downloads_delete_all_episodes">Delete all episodes</string>
+    <plurals name="downloads_delete_series_message">
+        <item quantity="one">This deletes %1$d episode, including any still downloading, and frees %2$s on this device.</item>
+        <item quantity="other">This deletes all %1$d episodes, including any still downloading, and frees %2$s on this device.</item>
+    </plurals>
+</resources>
