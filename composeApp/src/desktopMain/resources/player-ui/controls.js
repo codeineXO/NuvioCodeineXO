@@ -644,7 +644,12 @@ let seekBufferingRenderTimer = 0;
 let bufferingDebounceTimer = 0;
 let isBufferingVisible = false;
 
+let chromeHideIgnoresLoadingUntil = 0;
+// The buffering that follows a seek must not cancel and restart the chrome auto-hide timer.
+const chromeHideSeesLoading = () => Boolean(state.isLoading && Date.now() >= chromeHideIgnoresLoadingUntil);
+
 const markSeek = targetPosMs => {
+  chromeHideIgnoresLoadingUntil = Date.now() + 10000;
   const currentPos = Math.max(0, Number(state.positionMs) || 0);
   const bufferedPos = Math.max(Number(state.bufferedPositionMs) || 0, currentPos);
   const target = typeof targetPosMs === "number" ? targetPosMs : currentPos;
@@ -4942,7 +4947,7 @@ const canAutoHideChrome = showOpening => Boolean(
   !state.isEnded &&
   !chromeAutoHidePinned &&
   !isQuickMenuOpen &&
-  !state.isLoading &&
+  !chromeHideSeesLoading() &&
   !state.nextEpisodeStatus &&
   !activeModal &&
   !isScrubbing &&
@@ -4959,7 +4964,7 @@ const currentChromeAutoHideKey = showOpening => {
     state.episodeText || "",
     state.controlsVisible ? "visible" : "hidden",
     state.isPlaying ? "playing" : "paused",
-    !state.isPlaying ? "paused" : (state.isLoading ? "loading" : "ready"),
+    !state.isPlaying ? "paused" : (chromeHideSeesLoading() ? "loading" : "ready"),
     activeModal || "none",
     isScrubbing ? "scrubbing" : "idle",
     isInteractingWithChrome() ? "interacting" : "idle-controls",
@@ -8096,7 +8101,6 @@ const handleTouchpadSwipe = (event, overProgress) => {
   }
   swipeActiveUntil = now + swipeIdleMs;
   event.preventDefault();
-  noteChromeActivity();
   // Positive means forward / louder.
   const deltaPx = swipeAxis === "x" ? -event.deltaX : event.deltaY;
   if (deltaPx !== 0 && Math.sign(deltaPx) !== Math.sign(swipeAccumPx)) swipeAccumPx = 0;
@@ -8125,7 +8129,6 @@ root.addEventListener("wheel", event => {
   const isProgressTarget = Boolean(event.target.closest("#seek, .time-row, .time-pill, .scrub"));
   if (isProgressTarget || event.shiftKey) {
     event.preventDefault();
-    noteChromeActivity();
     const delta = event.deltaY !== 0 ? Math.sign(event.deltaY) * -1 : Math.sign(event.deltaX);
     if (delta !== 0) {
       fineSeek(delta > 0);
@@ -8183,7 +8186,6 @@ const stepPlaybackSpeedShortcut = direction => {
 
 const keyboardSeekShortcut = action => {
   focusShortcutRoot();
-  noteChromeActivity();
   triggerSeekbarOnlyOnSeek();
   const isForward = action === "seekForward" || action === "seekForwardLong";
   const isLong = action === "seekBackLong" || action === "seekForwardLong";
@@ -8242,13 +8244,11 @@ const runShortcutAction = (action, event) => {
     case "seekBackFine":
     case "seekForwardFine":
       focusShortcutRoot();
-      noteChromeActivity();
       fineSeek(action === "seekForwardFine");
       return true;
     case "volumeUp":
     case "volumeDown":
       focusShortcutRoot();
-      noteChromeActivity();
       sendKeyboardVolume(action === "volumeUp" ? 1 : -1);
       return true;
     case "frameBack":
