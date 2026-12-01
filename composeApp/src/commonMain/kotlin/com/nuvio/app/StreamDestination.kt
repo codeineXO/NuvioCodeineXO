@@ -27,6 +27,7 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.streams.DesktopStreamsBackdrop
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -76,6 +77,10 @@ import com.nuvio.app.features.streams.StreamHighlight
 import com.nuvio.app.features.streams.StreamResumeState
 import com.nuvio.app.features.streams.forPlayback
 import com.nuvio.app.features.streams.SharedStream
+import com.nuvio.app.features.streams.LocalStreamEpisodeStepper
+import com.nuvio.app.features.streams.StreamEpisodeOrder
+import com.nuvio.app.features.streams.StreamEpisodeStepper
+import com.nuvio.app.features.anime.AnimeFillerSettingsRepository
 
 private data class PendingP2pStreamOpen(
     val stream: StreamItem,
@@ -190,6 +195,70 @@ internal fun StreamDestination(
     }
 
     val playerSettings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+
+    // Episode list for the previous/next pill. peek() is what the player reads: it prefers the details
+    // page's copy, which is the one carrying filler flags (the plain cached copy has none). Collecting
+    // uiState re-reads it once the details page finishes marking fillers.
+    val episodeMetaType = launch.parentMetaType ?: launch.type
+    val metaDetailsUiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
+    val peekedEpisodeVideos = remember(metaDetailsUiState, episodeMetaType, launch.parentMetaId, shouldResolveEpisodeVideoId) {
+        launch.parentMetaId
+            ?.takeIf { shouldResolveEpisodeVideoId }
+            ?.let { MetaDetailsRepository.peek(episodeMetaType, it) }
+            ?.videos
+            .orEmpty()
+    }
+    // Not opened from the details page: fetch() caches and marks fillers itself.
+    var fetchedEpisodeVideos by remember(episodeMetaType, launch.parentMetaId) { mutableStateOf(emptyList<MetaVideo>()) }
+    val episodeVideos = peekedEpisodeVideos.ifEmpty { fetchedEpisodeVideos }
+    LaunchedEffect(episodeMetaType, launch.parentMetaId, shouldResolveEpisodeVideoId, peekedEpisodeVideos.isEmpty()) {
+        if (!shouldResolveEpisodeVideoId || peekedEpisodeVideos.isNotEmpty() || fetchedEpisodeVideos.isNotEmpty()) return@LaunchedEffect
+        val metaId = launch.parentMetaId ?: return@LaunchedEffect
+        fetchedEpisodeVideos = runCatching { MetaDetailsRepository.fetch(episodeMetaType, metaId) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+            ?.videos
+            .orEmpty()
+    }
+    remember { AnimeFillerSettingsRepository.ensureLoaded() }
+    val fillerTaggingEnabled by AnimeFillerSettingsRepository.enabled.collectAsStateWithLifecycle()
+    val hideFillerEpisodes by AnimeFillerSettingsRepository.hideFillers.collectAsStateWithLifecycle()
+    val episodeStepper = remember(
+        episodeVideos,
+        launch.seasonNumber,
+        launch.episodeNumber,
+        fillerTaggingEnabled,
+        hideFillerEpisodes,
+    ) {
+        val season = launch.seasonNumber ?: return@remember null
+        val episode = launch.episodeNumber ?: return@remember null
+        val hideFillers = fillerTaggingEnabled && hideFillerEpisodes
+        StreamEpisodeStepper(
+            previous = StreamEpisodeOrder.adjacent(episodeVideos, season, episode, forward = false, hideFillers),
+            next = StreamEpisodeOrder.adjacent(episodeVideos, season, episode, forward = true, hideFillers),
+            episodes = StreamEpisodeOrder.all(episodeVideos, hideFillers),
+            onSelect = select@{ video ->
+                val targetEpisode = video.episode ?: return@select
+                // Switch this page's episode in place. Replacing the route would let the old page's
+                // disposal run StreamsRepository.clear() after the new episode's search had started.
+                // Per-episode state here and in StreamsScreen is keyed on season/episode, so it resets.
+                StreamLaunchStore.update(route.launchId) { current ->
+                    current.copy(
+                        videoId = video.id,
+                        seasonNumber = video.season ?: 1,
+                        episodeNumber = targetEpisode,
+                        episodeTitle = video.title.takeIf { it.isNotBlank() },
+                        episodeThumbnail = video.thumbnail,
+                        pauseDescription = video.overview?.takeIf { it.isNotBlank() },
+                        resumePositionMs = null,
+                        resumeProgressFraction = null,
+                        manualSelection = true,
+                        startFromBeginning = false,
+                    )
+                }
+            },
+        )
+    }
 
     fun attemptContentKey(): String =
         StreamAttemptStore.contentKey(effectiveVideoId, launch.seasonNumber, launch.episodeNumber)
@@ -1092,6 +1161,7 @@ internal fun StreamDestination(
             LocalStreamHighlight provides streamHighlight,
             LocalLastPlayedStreamKey provides streamAttempts?.lastPlayedKey,
             LocalSharedStream provides sharedStream,
+            LocalStreamEpisodeStepper provides episodeStepper,
         ) {
             StreamsScreen(
                 description = pauseDescription,

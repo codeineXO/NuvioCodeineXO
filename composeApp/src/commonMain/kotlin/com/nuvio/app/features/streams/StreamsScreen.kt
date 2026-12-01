@@ -986,15 +986,8 @@ private fun EpisodeHeroBlock(
             .padding(bottom = 12.dp),
         verticalArrangement = Arrangement.Bottom,
     ) {
-        Text(
-            text = stringResource(Res.string.streams_episode_badge, seasonNumber, episodeNumber),
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(modifier = Modifier.height(2.dp))
+        StreamEpisodePill(seasonNumber = seasonNumber, episodeNumber = episodeNumber)
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = localizedEpisodeTitle(episodeTitle, episodeNumber) ?: episodeTitle,
             style = MaterialTheme.typography.titleLarge.copy(

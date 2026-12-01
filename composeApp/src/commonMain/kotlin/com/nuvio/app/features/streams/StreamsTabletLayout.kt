@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -34,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.nuvio.app.core.ui.LocalNavigationGlassState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -179,14 +182,17 @@ internal fun TabletStreamsLayout(
             contentAlignment = Alignment.CenterStart,
         ) {
             if (isEpisode && seasonNumber != null && episodeNumber != null) {
-                TabletEpisodeInfoPanel(
-                    description = description,
-                    logo = logo,
-                    seasonNumber = seasonNumber,
-                    episodeNumber = episodeNumber,
-                    episodeTitle = episodeTitle,
-                    showTitle = title,
-                )
+                // The episode pill blurs the same backdrop as the results panel.
+                CompositionLocalProvider(LocalNavigationGlassState provides hazeState) {
+                    TabletEpisodeInfoPanel(
+                        description = description,
+                        logo = logo,
+                        seasonNumber = seasonNumber,
+                        episodeNumber = episodeNumber,
+                        episodeTitle = episodeTitle,
+                        showTitle = title,
+                    )
+                }
             } else {
                 TabletMovieInfoPanel(
                     description = description,
@@ -638,27 +644,33 @@ private fun TabletEpisodeInfoPanel(
         }
 
         Spacer(modifier = Modifier.height(NuvioTokens.Space.s20))
-        Text(
-            text = stringResource(
-                Res.string.streams_episode_title_with_name,
-                seasonNumber,
-                episodeNumber,
-                localizedEpisodeTitle(episodeTitle, episodeNumber)
+        StreamEpisodePill(seasonNumber = seasonNumber, episodeNumber = episodeNumber)
+        Spacer(modifier = Modifier.height(NuvioTokens.Space.s16))
+        // The panel is centred, so its height must not change between episodes or the logo and pill
+        // would shift. Reserve room for the longest title (2 lines) and synopsis (4 lines + gap);
+        // shorter text leaves the slack below it.
+        val density = LocalDensity.current
+        val reservedTextHeight = with(density) {
+            (NuvioTokens.LineHeight.bodyLg * 2).toDp() + NuvioTokens.Space.s16 + (NuvioTokens.LineHeight.bodyMd * 4).toDp()
+        }
+        Column(modifier = Modifier.heightIn(min = reservedTextHeight)) {
+            Text(
+                text = localizedEpisodeTitle(episodeTitle, episodeNumber)
                     ?: episodeTitle?.takeIf { it.isNotBlank() }
                     ?: stringResource(Res.string.streams_episode_fallback_title),
-            ),
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = NuvioTokens.Type.bodyLg,
-                lineHeight = NuvioTokens.LineHeight.bodyLg,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = NuvioTokens.LetterSpacing.none,
-                shadow = InfoHeroTextShadow,
-            ),
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        StreamSynopsis(description, heroStyle = true)
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = NuvioTokens.Type.bodyLg,
+                    lineHeight = NuvioTokens.LineHeight.bodyLg,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = NuvioTokens.LetterSpacing.none,
+                    shadow = InfoHeroTextShadow,
+                ),
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            StreamSynopsis(description, heroStyle = true)
+        }
     }
 }
 
