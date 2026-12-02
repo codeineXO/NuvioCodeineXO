@@ -71,6 +71,7 @@ import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
 import com.nuvio.app.core.ui.StandardDesktopViewportAspectRatio
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import com.nuvio.app.core.ui.desktopBackButtonSize
+import com.nuvio.app.core.ui.desktopBackButtonStartPadding
 import com.nuvio.app.core.ui.desktopWindowWidth
 import com.nuvio.app.core.ui.desktopBackButtonTopPadding
 import com.nuvio.app.core.ui.fullscreenActionHorizontalInsetForWidth
@@ -446,8 +447,8 @@ fun DesktopDetailHero(
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(
-                        top = if (compact) space.s16 else space.s32,
-                        end = actionHorizontalInset,
+                        top = desktopBackButtonTopPadding,
+                        end = desktopBackButtonStartPadding,
                     ),
             )
         }
