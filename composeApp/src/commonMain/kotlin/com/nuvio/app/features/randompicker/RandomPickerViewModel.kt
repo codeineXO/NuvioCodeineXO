@@ -70,6 +70,7 @@ internal class RandomPickerViewModel(private val profileId: Int) : ViewModel() {
     private var pickingJob: Job? = null
     private var ratingsJob: Job? = null
     private var artworkJob: Job? = null
+    private var detailsPrefetchJob: Job? = null
     private var backgroundJob: Job? = null
     private var cleanupJob: Job? = null
     private var active = false
@@ -199,6 +200,21 @@ internal class RandomPickerViewModel(private val profileId: Int) : ViewModel() {
         }
     }
 
+    /**
+     * Loads the shown pick into the Details cache, as Home's persistent hero does for its titles, so opening
+     * Details renders its full page at once instead of waiting on this load. Only the shown pick is fetched,
+     * never the sampled candidates; a newer pick replaces it.
+     */
+    private fun prefetchDetails(result: PickerResult) {
+        detailsPrefetchJob?.cancel()
+        detailsPrefetchJob = viewModelScope.launch {
+            try {
+                withTimeoutOrNull(10_000) { MetaDetailsRepository.fetch(result.preview.type, result.preview.id) }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { /* Best effort: Details loads it itself when opened. */ }
+        }
+    }
+
     fun loadResultRatings(settings: MdbListSettings) {
         ratingsJob?.cancel()
         val result = state.value.result ?: return
@@ -316,6 +332,7 @@ internal class RandomPickerViewModel(private val profileId: Int) : ViewModel() {
                 })
                 state.update { it.withOutcome(displayed).copy(genres = availableGenres(it.sources, it.filters)) }
                 displayed.result?.let(::loadResultLogo)
+                displayed.result?.let(::prefetchDetails)
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { state.update { it.copy(phase = PickerPhase.Failed) } }
             finally { scheduleBackground() }

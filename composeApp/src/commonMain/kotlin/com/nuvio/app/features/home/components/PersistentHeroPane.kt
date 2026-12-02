@@ -473,7 +473,7 @@ private fun PersistentHeroBackdropImage(painter: Painter?) {
 }
 
 @Composable
-private fun PersistentHeroBackdropFrame(modifier: Modifier, artwork: @Composable () -> Unit) {
+internal fun PersistentHeroBackdropFrame(modifier: Modifier, artwork: @Composable () -> Unit) {
     Box(
         modifier.fillMaxSize()
             .navigationGlassSource(zIndex = -1f)

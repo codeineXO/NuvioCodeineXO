@@ -33,6 +33,7 @@
     <string name="picker_details">View Details</string>
     <string name="picker_back">Back</string>
     <string name="picker_close">Close</string>
+    <string name="picker_edit_filters">Edit Filters</string>
     <string name="picker_loading">Loading installed catalogs…</string>
     <string name="picker_sampling">Shuffling catalogs…</string>
     <string name="picker_enriching">Checking title metadata…</string>

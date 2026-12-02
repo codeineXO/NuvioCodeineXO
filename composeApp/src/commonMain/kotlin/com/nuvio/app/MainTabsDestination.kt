@@ -319,8 +319,10 @@ internal fun MainTabsDestination(
                         // Each tab draws it inside its own pane so it fades with that tab rather than vanishing at the switch.
                         paneBackground = { tabKey -> if (isDesktop) TabPaneBackground(tabKey, navBarHazeState, searchBackdropState) },
                         shuffleContent = if (randomPickerContent != null) { {
-                            Box(Modifier.fillMaxSize().padding(start = contentStartPadding)
-                                .padding(LocalVerticalBarPadding.current)) { randomPickerContent() }
+                            // Like Home, Shuffle draws its backdrop under the sidebar and insets only its content.
+                            CompositionLocalProvider(LocalDesktopSidebarContentInset provides contentStartPadding) {
+                                randomPickerContent()
+                            }
                         } } else null,
                         requests = requests,
                         state = state.copy(

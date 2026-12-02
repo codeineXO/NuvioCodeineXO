@@ -32,6 +32,8 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -689,7 +691,20 @@ internal fun MetaDetailsScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             val carriedBackdrop = heroDetails?.backdrop
-            if (displayedMeta == null && carriedBackdrop != null) {
+            // While meta loads, a carried hero (Home's persistent hero, Shuffle) shows its artwork under its own light
+            // scrim. Without this the page's opaque backdrop and heavier scrims cut in over it once meta arrives,
+            // after the navigation fade has already finished; instead they fade in over the carried frame.
+            val carriedBackdropReveal = remember(type, id) {
+                Animatable(if (displayedMeta == null && carriedBackdrop != null) 0f else 1f)
+            }
+            val carriedBackdropRevealing by remember(carriedBackdropReveal) { derivedStateOf { carriedBackdropReveal.value < 1f } }
+            LaunchedEffect(carriedBackdropReveal, displayedMeta != null) {
+                if (displayedMeta != null && carriedBackdropReveal.value < 1f) {
+                    carriedBackdropReveal.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+                }
+            }
+            val carriedRevealModifier = Modifier.graphicsLayer { alpha = carriedBackdropReveal.value }
+            if (carriedBackdrop != null && (displayedMeta == null || carriedBackdropRevealing)) {
                 PersistentHeroBackdrop(carriedBackdrop, Modifier.matchParentSize())
             }
             when {
@@ -1634,6 +1649,7 @@ internal fun MetaDetailsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .then(carriedRevealModifier)
                                         .navigationGlassSource(zIndex = -1f)
                                         .background(colorScheme.background),
                                 )
@@ -1643,7 +1659,7 @@ internal fun MetaDetailsScreen(
                                     ArtworkBackdrop(image = cinematicBackdrop)
                                 }
                                 if (deferredMetaWorkAllowed && backdropUrl != null) {
-                                    Box(Modifier.fillMaxSize().navigationGlassSource(zIndex = -1f)) {
+                                    Box(Modifier.fillMaxSize().then(carriedRevealModifier).navigationGlassSource(zIndex = -1f)) {
                                         AsyncImage(
                                             model = if (isDesktop) originalTmdbImageUrl(backdropUrl) else backdropUrl,
                                             contentDescription = null,
@@ -1668,6 +1684,7 @@ internal fun MetaDetailsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .then(carriedRevealModifier)
                                         .navigationGlassSource(zIndex = -1f)
                                         .background(dominantBackdropColor),
                                  )
@@ -1679,6 +1696,7 @@ internal fun MetaDetailsScreen(
                                 backdropPlaceholder = carriedBackdrop,
                                 viewportHeight = viewportHeight,
                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
+                                modifier = carriedRevealModifier,
                                 heroTrailerSourceAudioUrl = heroTrailerSourceAudioUrl,
                                 heroTrailerReady = heroTrailerReady,
                                 heroTrailerPlayWhenReady = heroTrailerPlayWhenReady,
@@ -1720,7 +1738,7 @@ internal fun MetaDetailsScreen(
                                             alpha = detailScrolledBackgroundProgress(
                                                 scrollOffsetPx = detailScrollOffsetPx(),
                                                 heroHeightPx = heroHeightPx.intValue,
-                                            )
+                                            ) * carriedBackdropReveal.value
                                         },
                                 )
                             }
