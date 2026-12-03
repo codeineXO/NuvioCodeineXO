@@ -6914,36 +6914,111 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
 const THUMBFAST_TILE_WIDTH = 224;
 let thumbfastFrameData = null;
 let thumbfastRequestedMs = null;
-let thumbfastRequestedAt = 0;
 let thumbfastRequestKey = "";
-// The cursor counts as at rest once no new hovered time has been requested for this long.
-const THUMBFAST_SETTLE_MS = 200;
+// Which time the tile shows, and whether that frame is final.
+let thumbfastShownMs = null;
+let thumbfastShownFinal = false;
+let thumbfastLastRawMs = null;
+let thumbfastLastMoveAt = 0;
+// The cursor counts as still moving while the hovered time changed this recently. Pointer moves arrive
+// every 8-16 ms, so a stop is seen quickly.
+const THUMBFAST_MOVING_MS = 100;
+// At rest, a shown frame this close to the hovered time stays up until its exact frame replaces it.
+const THUMBFAST_KEEP_NEARBY_MS = 10000;
+// Decoded frames by whole second, newest last, so going back over hovered times needs no network.
+// About 50 KB each as data URLs.
+const THUMBFAST_CACHE_LIMIT = 100;
+const thumbfastFrameCache = new Map();
+// The bridge opens the stream ahead of the first hover once the player has been ready this long; the short wait
+// keeps the open from competing with the main player's first buffering.
+const THUMBFAST_PREWARM_AFTER_MS = 1000;
+let thumbfastPrewarmKey = "";
+let thumbfastPlayingSince = 0;
+
+function syncThumbfastRequestKey() {
+  const key = seekHoverSourceKey();
+  if (key === thumbfastRequestKey) return;
+  thumbfastRequestKey = key;
+  thumbfastFrameData = null;
+  thumbfastRequestedMs = null;
+  thumbfastShownMs = null;
+  thumbfastShownFinal = false;
+  thumbfastFrameCache.clear();
+}
+
+function showThumbfastFrame(ms, frame) {
+  thumbfastFrameData = { url: frame.url, w: frame.w, h: frame.h, key: thumbfastRequestKey };
+  thumbfastShownMs = ms;
+  thumbfastShownFinal = Boolean(frame.final);
+}
 
 function requestThumbfastFrame(positionMs) {
-  const key = seekHoverSourceKey();
-  if (key !== thumbfastRequestKey) {
-    thumbfastRequestKey = key;
-    thumbfastFrameData = null;
-    thumbfastRequestedMs = null;
+  syncThumbfastRequestKey();
+  if (positionMs !== thumbfastLastRawMs) {
+    thumbfastLastRawMs = positionMs;
+    thumbfastLastMoveAt = performance.now();
   }
   // Whole seconds: keyframe seeks land on the same frame for nearby times anyway.
   const ms = Math.max(0, Math.round(positionMs / 1000) * 1000);
   if (ms === thumbfastRequestedMs) return;
   thumbfastRequestedMs = ms;
-  thumbfastRequestedAt = performance.now();
+  const cached = thumbfastFrameCache.get(ms);
+  if (cached) {
+    thumbfastFrameCache.delete(ms);
+    thumbfastFrameCache.set(ms, cached);
+    showThumbfastFrame(ms, cached);
+    // A keyframe-only frame still gets its exact pass.
+    if (cached.final) return;
+  }
   send("thumbfastRequest", ms);
+}
+
+// Paused counts too: a stream that starts paused would otherwise open only on the first hover.
+function maybePrewarmThumbfast(isLoading) {
+  if (!state.seekPreviewEnabled || state.seekPreviewSource !== "thumbfast" || isLoading ||
+      !(state.durationMs > 0) || state.isInPip) {
+    thumbfastPlayingSince = 0;
+    return;
+  }
+  const key = seekHoverSourceKey();
+  if (key === thumbfastPrewarmKey) return;
+  const now = performance.now();
+  if (!thumbfastPlayingSince) thumbfastPlayingSince = now;
+  if (now - thumbfastPlayingSince < THUMBFAST_PREWARM_AFTER_MS) return;
+  thumbfastPrewarmKey = key;
+  send("thumbfastPrewarm", Math.max(0, state.positionMs));
 }
 
 function currentThumbfastFrame() {
   return thumbfastFrameData && thumbfastFrameData.key === seekHoverSourceKey() ? thumbfastFrameData : null;
 }
 
-window.thumbfastFrame = (positionMs, url, width, height) => {
+window.thumbfastFrame = (positionMs, url, width, height, final) => {
   if (!url || !(width > 0) || !(height > 0)) return;
-  // A frame for a time the cursor passed is the live preview while it still moves; once it has come to rest,
-  // a late one would flash a time no longer hovered, so the last frame stays until the hovered one lands.
-  if (positionMs !== thumbfastRequestedMs && performance.now() - thumbfastRequestedAt > THUMBFAST_SETTLE_MS) return;
-  thumbfastFrameData = { url, w: width, h: height, key: thumbfastRequestKey };
+  // Cached under the current request key; the next request clears it if the source changed.
+  const previous = thumbfastFrameCache.get(positionMs);
+  if (!previous || !previous.final || final) {
+    thumbfastFrameCache.delete(positionMs);
+    thumbfastFrameCache.set(positionMs, { url, w: width, h: height, final: Boolean(final) });
+    if (thumbfastFrameCache.size > THUMBFAST_CACHE_LIMIT) {
+      thumbfastFrameCache.delete(thumbfastFrameCache.keys().next().value);
+    }
+  }
+  if (positionMs !== thumbfastRequestedMs) {
+    // A frame for a time the cursor passed is the live preview only while it still moves and nothing for the
+    // hovered time is up yet; once it has come to rest, a late one would flash a time no longer hovered.
+    if (thumbfastShownMs === thumbfastRequestedMs) return;
+    if (performance.now() - thumbfastLastMoveAt > THUMBFAST_MOVING_MS) return;
+  } else if (!final) {
+    // Never step back from the exact frame to a keyframe one for the same time.
+    if (thumbfastShownMs === positionMs && thumbfastShownFinal) return;
+    // At rest, the keyframe frame can be seconds early and the exact one follows: keep a nearby frame already up
+    // instead of flashing it. A first hover, or one far from what is shown, still gets it at once.
+    const moving = performance.now() - thumbfastLastMoveAt <= THUMBFAST_MOVING_MS;
+    if (!moving && thumbfastShownMs !== null && thumbfastShownMs !== positionMs &&
+        Math.abs(thumbfastShownMs - positionMs) <= THUMBFAST_KEEP_NEARBY_MS) return;
+  }
+  showThumbfastFrame(positionMs, { url, w: width, h: height, final });
   if (state.seekPreviewSource === "thumbfast" && activeSeekPreview()) refreshSeekHover();
 };
 
@@ -7445,6 +7520,7 @@ window.playerUpdate = update => {
     }
   }
   if (needsChromeRender) renderChrome();
+  maybePrewarmThumbfast(updateIsLoading);
   if (state.seekPreviewEnabled && (!seekrCues || seekrCues.length === 0)) {
     syncSeekrPreviews();
   }

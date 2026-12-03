@@ -1122,8 +1122,9 @@ void stopWebView2Warmup() {
 
 // Thumbfast-style seek previews (after po5/thumbfast): a second, headless libmpv instance opens the
 // playing stream paused, with a tiny demuxer cache and no audio or subtitles, keyframe-seeks to each
-// hovered time and hands back one small frame. Nothing is generated ahead of time, and the instance
-// only starts on the first hover. Only the newest hovered time is kept, so fast scrubbing never queues.
+// hovered time and hands back one small frame. Nothing is generated ahead of time; the controls prewarm the
+// instance (open only, no frame) once playback is under way, so the first hover skips the stream open.
+// Only the newest hovered time is kept, so fast scrubbing never queues.
 class SeekThumbnailer : public std::enable_shared_from_this<SeekThumbnailer> {
 public:
     struct Source {
@@ -1133,12 +1134,17 @@ public:
         bool setUserAgent = false;
         bool hdr = false;          // The main player reports PQ or HLG; the instance also checks for itself.
     };
-    using FrameCallback = std::function<void(long long positionMs, const std::string &jpegBase64, int width, int height)>;
+    // finalFrame: no exact pass will replace this frame for positionMs.
+    using FrameCallback = std::function<void(long long positionMs, const std::string &jpegBase64, int width, int height,
+        bool finalFrame)>;
 
     // Wide enough for the Large tile (280 layout px) on a 150% display without upscaling.
     static constexpr int kThumbWidth = 480;
-    // Unloads the stream (closing its connection and decoder) after this long without a hover.
-    static constexpr auto kIdleUnload = std::chrono::seconds(30);
+    // Drops the video decoder (its full-size frame pool) after this long without a hover; the stream stays
+    // open so the next hover needs no reconnect or probe.
+    static constexpr auto kIdleReleaseDecoder = std::chrono::seconds(30);
+    // Unloads the stream (closing its connection) after this long without a hover.
+    static constexpr auto kIdleUnload = std::chrono::minutes(10);
     // A source that failed to open is tried again on a hover after this long.
     static constexpr auto kRetryAfterFailure = std::chrono::seconds(10);
     // A keyframe this close to the hovered time is shown as final (the controls round hovers to whole seconds).
@@ -1152,6 +1158,24 @@ public:
             if (stopped) return;
             target = source;
             targetMs = std::max(0LL, positionMs);
+            ++requestSerial;
+            if (!worker.joinable()) {
+                auto self = shared_from_this();
+                worker = std::thread([self]() { self->run(); });
+            }
+        }
+        wake();
+    }
+
+    // Opens the stream at positionMs without delivering a frame. Ignored once hovers target the same source.
+    void prewarm(const Source &source, long long positionMs) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (stopped) return;
+            if (target.url == source.url) return;
+            target = source;
+            targetMs = -1;
+            prewarmMs = std::max(0LL, positionMs);
             ++requestSerial;
             if (!worker.joinable()) {
                 auto self = shared_from_this();
@@ -1187,6 +1211,7 @@ private:
     bool stopped = false;
     Source target;
     long long targetMs = -1;
+    long long prewarmMs = -1;
     unsigned long long requestSerial = 0;
     std::thread worker;
     std::atomic_bool workerDone = false;
@@ -1242,7 +1267,9 @@ private:
         setOption(api, h, "audio", "no");
         setOption(api, h, "sub", "no");
         setOption(api, h, "hr-seek", "no");
-        setOption(api, h, "hwdec", "no");
+        // Copy-back hardware decoding keeps 4K HEVC/AV1 hovers off the CPU (vo=null has no GPU interop);
+        // mpv falls back to software for codecs the GPU cannot decode.
+        setOption(api, h, "hwdec", "auto-copy");
         setOption(api, h, "vd-lavc-skiploopfilter", "all");
         setOption(api, h, "vd-lavc-fast", "yes");
         // Auto threads: an exact seek decodes every frame since the last keyframe, and 2 threads made that
@@ -1256,7 +1283,9 @@ private:
         setOption(api, h, "force-seekable", "yes");
         setOption(api, h, "network-timeout", "15");
         setOption(api, h, "stream-lavf-o",
-            "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4");
+            "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4,"
+            // Keep-alive: each hover is a range request, and a new TLS connection per seek dominates on slow hosts.
+            "multiple_requests=1");
         setOption(api, h, "media-controls", "no");
         if (api.initialize(h) < 0) {
             api.terminateDestroy(h);
@@ -1275,6 +1304,7 @@ private:
         unsigned long long seenSerial = 0;
         auto lastActivity = std::chrono::steady_clock::now();
         bool loaded = false;
+        bool decoderReleased = false;
         bool toneMapped = false;
         bool hdrChecked = false;
         bool skipNextFrame = false;
@@ -1317,13 +1347,14 @@ private:
             } else if (event && event->event_id == MPV_EVENT_PLAYBACK_RESTART) {
                 if (seeking) {
                     seeking = false;
-                    if (skipNextFrame) {
+                    if (lastMs < 0) {
+                        // Prewarm open or decoder reactivation: no hovered time to answer.
+                        skipNextFrame = false;
+                        exactDone = true;
+                    } else if (skipNextFrame) {
                         skipNextFrame = false;
                         exactDone = false;
                     } else {
-                        // Delivered even when the cursor has moved on: while scrubbing it is the live preview,
-                        // and the controls drop it once the cursor has come to rest elsewhere.
-                        deliverFrame(api, h, lastMs);
                         exactDone = exactSeek;
                         // A keyframe that landed close to the hovered time needs no exact pass: on sparse-keyframe
                         // sources that pass decodes for seconds and only swaps in a near-identical frame.
@@ -1334,6 +1365,9 @@ private:
                             std::fabs(landedSeconds * 1000.0 - (double)lastMs) <= kExactSkipMs) {
                             exactDone = true;
                         }
+                        // Delivered even when the cursor has moved on: while scrubbing it is the live preview,
+                        // and the controls drop it once the cursor has come to rest elsewhere.
+                        deliverFrame(api, h, lastMs, exactDone);
                     }
                 }
             } else if (event && event->event_id == MPV_EVENT_END_FILE && event->data) {
@@ -1356,11 +1390,13 @@ private:
 
             Source source;
             long long wantedMs = -1;
+            long long warmMs = -1;
             unsigned long long serial = 0;
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 source = target;
                 wantedMs = targetMs;
+                warmMs = prewarmMs;
                 serial = requestSerial;
             }
             const auto now = std::chrono::steady_clock::now();
@@ -1368,15 +1404,23 @@ private:
                 seenSerial = serial;
                 lastActivity = now;
             }
-            if (wantedMs < 0 || source.url.empty()) continue;
+            if (source.url.empty() || (wantedMs < 0 && warmMs < 0)) continue;
 
             if (!loadedUrl.empty() && !seeking && now - lastActivity > kIdleUnload) {
-                // Idle: drop the stream's connection and decoder; the next hover reopens it.
+                // Long idle: drop the stream's connection too; the next hover reopens it.
                 const char *stopCommand[] = {"stop", nullptr};
                 api.command(h, stopCommand);
                 loadedUrl.clear();
                 loaded = false;
+                decoderReleased = false;
+                api.setPropertyString(h, "vid", "auto");
                 idleSerial = seenSerial;
+                continue;
+            }
+            if (loaded && !decoderReleased && !seeking && now - lastActivity > kIdleReleaseDecoder) {
+                // Idle: free the decoder's frames but keep the stream open for the next hover.
+                api.setPropertyString(h, "vid", "no");
+                decoderReleased = true;
                 continue;
             }
 
@@ -1384,7 +1428,12 @@ private:
                 if (seenSerial == idleSerial) continue;
                 if (source.url == failedUrl &&
                     (seenSerial == failedSerial || now - failedAt < kRetryAfterFailure)) continue;
-                toneMapped = openSource(api, h, source, wantedMs);
+                if (decoderReleased) {
+                    api.setPropertyString(h, "vid", "auto");
+                    decoderReleased = false;
+                }
+                // A prewarm opens at the playback position and answers no hover (lastMs -1).
+                toneMapped = openSource(api, h, source, wantedMs >= 0 ? wantedMs : warmMs);
                 hdrChecked = false;
                 skipNextFrame = false;
                 loadedUrl = source.url;
@@ -1395,6 +1444,17 @@ private:
                 lastMs = wantedMs;
                 seekStarted = now;
                 continue;
+            }
+            if (wantedMs < 0) {
+                if (seeking && now - seekStarted > std::chrono::seconds(15)) seeking = false;
+                continue;
+            }
+            if (decoderReleased && loaded && !seeking) {
+                // Re-enabling the track queues a refresh seek at the old position; the seek issued right after
+                // (below, since lastMs differs or is reset) replaces it before it can land.
+                api.setPropertyString(h, "vid", "auto");
+                decoderReleased = false;
+                lastMs = -1;
             }
             // A new hover supersedes a slow exact seek at once; mpv drops the older seek. Keyframe seeks are left
             // to land: cancelling them on every move starves a slow stream of frames until the cursor stops.
@@ -1475,7 +1535,7 @@ private:
         return toneMapped;
     }
 
-    void deliverFrame(MpvApi &api, mpv_handle *h, long long positionMs) {
+    void deliverFrame(MpvApi &api, mpv_handle *h, long long positionMs, bool finalFrame) {
         mpv_node args[2]{};
         args[0].format = MPV_FORMAT_STRING;
         args[0].u.string = const_cast<char *>("screenshot-raw");
@@ -1509,7 +1569,7 @@ private:
             jpeg = encodeJpeg(static_cast<const BYTE *>(pixels->data), (UINT)width, (UINT)height, (UINT)stride);
         }
         api.freeNodeContents(&result);
-        if (!jpeg.empty() && !isStopped()) onFrame(positionMs, base64(jpeg), (int)width, (int)height);
+        if (!jpeg.empty() && !isStopped()) onFrame(positionMs, base64(jpeg), (int)width, (int)height, finalFrame);
     }
 
     static std::string encodeJpeg(const BYTE *pixels, UINT width, UINT height, UINT stride) {
@@ -2799,7 +2859,7 @@ private:
     std::string thumbnailHeaderFields;                     // Guarded by mpvMutex.
     bool thumbnailSetUserAgent = false;                    // Guarded by mpvMutex.
     std::mutex thumbnailerMutex;
-    std::shared_ptr<SeekThumbnailer> thumbnailer;          // Guarded by thumbnailerMutex; started on first hover.
+    std::shared_ptr<SeekThumbnailer> thumbnailer;          // Guarded by thumbnailerMutex; started on prewarm or first hover.
     std::atomic_bool replacingSource = false;
     std::atomic_bool replacementStarting = false;
     // mpv messages of the file now opening or playing and the libmpv error it ended with, read by
@@ -3691,7 +3751,7 @@ private:
 
     // Thumbfast seek previews: decodes the hovered time on a second libmpv instance and pushes the
     // frame to the controls as a JPEG data URL.
-    void requestSeekThumbnail(long long positionMs) {
+    void requestSeekThumbnail(long long positionMs, bool prewarmOnly = false) {
         if (stopping.load()) return;
         SeekThumbnailer::Source source;
         {
@@ -3717,12 +3777,12 @@ private:
             if (!thumbnailer) {
                 std::weak_ptr<WindowsMpvWebPlayer> weakSelf = shared_from_this();
                 thumbnailer = std::make_shared<SeekThumbnailer>(
-                    [weakSelf](long long frameMs, const std::string &jpegBase64, int width, int height) {
+                    [weakSelf](long long frameMs, const std::string &jpegBase64, int width, int height, bool finalFrame) {
                         auto self = weakSelf.lock();
                         if (!self) return;
                         std::string script = "window.thumbfastFrame&&window.thumbfastFrame(" + std::to_string(frameMs) +
                             ",\"data:image/jpeg;base64," + jpegBase64 + "\"," + std::to_string(width) + "," +
-                            std::to_string(height) + ")";
+                            std::to_string(height) + "," + (finalFrame ? "true" : "false") + ")";
                         self->postUiTask([weakSelf, script = toWide(script)]() {
                             auto uiSelf = weakSelf.lock();
                             if (uiSelf && uiSelf->webView && uiSelf->controlsWebReady.load()) {
@@ -3734,7 +3794,8 @@ private:
             }
             active = thumbnailer;
         }
-        active->request(source, positionMs);
+        if (prewarmOnly) active->prewarm(source, positionMs);
+        else active->request(source, positionMs);
     }
 
     void handleWebMessage(const std::wstring &messageJson) {
@@ -3767,6 +3828,10 @@ private:
         }
         if (type == "thumbfastRequest") {
             requestSeekThumbnail((long long)std::llround(value));
+            return;
+        }
+        if (type == "thumbfastPrewarm") {
+            requestSeekThumbnail((long long)std::llround(value), true);
             return;
         }
         if (type == "dragWindow") {
