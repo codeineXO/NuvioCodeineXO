@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Shadow
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import androidx.compose.ui.layout.ContentScale
@@ -538,8 +537,6 @@ private fun LegacyTabletStreamsLayout(
 }
 
 // Placement mirrors the enhanced movie details hero: left-aligned, vertically centred, 560dp x 120dp logo.
-private val InfoHeroTextShadow = Shadow(color = Color.Black.copy(alpha = 0.78f), offset = Offset(0f, 2f), blurRadius = 8f)
-private val InfoSynopsisShadow = Shadow(color = Color.Black.copy(alpha = 0.50f), offset = Offset(0f, 1f), blurRadius = 3f)
 
 @Composable
 private fun InfoPanelColumn(
@@ -586,7 +583,6 @@ private fun InfoPanelTitle(text: String) {
             lineHeight = NuvioTokens.LineHeight.displayMd,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = NuvioTokens.LetterSpacing.none,
-            shadow = InfoHeroTextShadow,
         ),
         color = Color.White,
         maxLines = 3,
@@ -663,7 +659,6 @@ private fun TabletEpisodeInfoPanel(
                     lineHeight = NuvioTokens.LineHeight.bodyLg,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = NuvioTokens.LetterSpacing.none,
-                    shadow = InfoHeroTextShadow,
                 ),
                 color = Color.White,
                 maxLines = 2,
@@ -687,7 +682,6 @@ internal fun StreamSynopsis(description: String?, heroStyle: Boolean = false) {
                 fontSize = NuvioTokens.Type.bodyMd,
                 lineHeight = NuvioTokens.LineHeight.bodyMd,
                 letterSpacing = NuvioTokens.LetterSpacing.none,
-                shadow = InfoSynopsisShadow,
             ),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 4,
