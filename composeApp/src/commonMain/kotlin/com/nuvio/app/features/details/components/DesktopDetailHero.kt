@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -375,10 +376,13 @@ fun DesktopDetailHero(
                 ExpandableDescription(
                     text = synopsis,
                     collapsedMaxLines = if (compact) 3 else 4,
+                    // Right edge matches the action row (Add to Library), shuffle or not.
+                    modifier = Modifier.widthIn(max = 520.dp),
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = if (isEnhanced) NuvioTokens.Type.bodyMd else NuvioTokens.Type.bodyLg,
                         lineHeight = if (isEnhanced) NuvioTokens.LineHeight.bodyMd else NuvioTokens.LineHeight.bodyLg,
                         letterSpacing = NuvioTokens.LetterSpacing.none,
+                        textAlign = TextAlign.Justify,
                     ),
                     color = colorScheme.onSurface,
                 )

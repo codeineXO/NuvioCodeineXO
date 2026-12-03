@@ -682,11 +682,11 @@ internal fun StreamSynopsis(description: String?, heroStyle: Boolean = false) {
                 fontSize = NuvioTokens.Type.bodyMd,
                 lineHeight = NuvioTokens.LineHeight.bodyMd,
                 letterSpacing = NuvioTokens.LetterSpacing.none,
+                textAlign = TextAlign.Justify,
             ),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = NuvioTokens.Space.s16),
+            // Same cap as the details hero synopsis (action row edge).
+            modifier = Modifier.padding(top = NuvioTokens.Space.s16).widthIn(max = 520.dp),
         )
         return
     }

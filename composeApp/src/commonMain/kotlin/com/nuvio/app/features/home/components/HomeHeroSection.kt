@@ -1310,7 +1310,8 @@ private fun DesktopHeroContentBlock(
             Spacer(modifier = Modifier.height(if (compact) NuvioTokens.Space.s4 else NuvioTokens.Space.s6))
             Text(
                 text = description,
-                modifier = Modifier.fillMaxWidth(0.65f).then(persistentDetailsClickModifier ?: Modifier),
+                // 520dp matches the details/streams synopsis cap.
+                modifier = Modifier.fillMaxWidth(0.65f).widthIn(max = 520.dp).then(persistentDetailsClickModifier ?: Modifier),
                 textAlign = TextAlign.Justify,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = NuvioTokens.Type.bodyMd,

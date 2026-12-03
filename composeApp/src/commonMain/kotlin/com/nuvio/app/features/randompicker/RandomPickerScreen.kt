@@ -730,6 +730,8 @@ private fun PickerHeroInfo(result: PickerResult, handoff: ShuffleHandoff? = null
         }
         if (meta.genres.isNotEmpty()) Text(meta.genres.joinToString(" · "), color = Color.White.copy(alpha = .80f))
         Text(meta.description ?: pickerText(Res.string.picker_no_description),
+            // 520dp matches the details/streams/home synopsis cap.
+            modifier = Modifier.widthIn(max = 520.dp),
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Justify,
             color = Color.White.copy(alpha = .90f), maxLines = 4, overflow = TextOverflow.Ellipsis)
         Text("${pickerText(Res.string.picker_source)}: ${result.source.addonName} · ${result.source.catalog.name}", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .70f))
