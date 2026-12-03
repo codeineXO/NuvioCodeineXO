@@ -306,12 +306,17 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         val content = seekPreviewLookupContent
         if (!seekPreviewEnabled || seekrApiKey.isBlank() || content == null) {
             replaceTrack(null)
+            seekPreviewLookupPending = false
             return@LaunchedEffect
         }
         // Seekr rejects lookups without duration_ms (400); wait until playback reports it.
-        if (currentDurationMs <= 0L) return@LaunchedEffect
+        if (currentDurationMs <= 0L) {
+            seekPreviewLookupPending = seekPreviewTrack?.content != content
+            return@LaunchedEffect
+        }
 
         val previousTrack = seekPreviewTrack?.takeIf { it.content == content }
+        seekPreviewLookupPending = previousTrack == null
         val result = SeekrLookupClient.lookupWithRetry(
             content = content,
             durationMs = currentDurationMs,
@@ -335,6 +340,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 if (previousTrack == null) replaceTrack(null)
             }
         }
+        seekPreviewLookupPending = false
     }
 
     LaunchedEffect(

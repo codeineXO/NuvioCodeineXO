@@ -6579,6 +6579,7 @@ function seekHoverSourceKey() {
 }
 
 function clearSeekPreviewInteraction() {
+  resetSeekPreviewPlaceholder();
   frozenSeekTimePositionMs = null;
   window.clearTimeout(seekKeyboardTimer);
   seekKeyboardTimer = 0;
@@ -6627,7 +6628,7 @@ function refreshSeekHover() {
   seekFeedback.setAttribute("aria-hidden", String(!showFeedback));
   if (showFeedback) positionSeekFeedback(mousePositionMs, seekDragActive ? null : seekPointerClientX);
   const preview = activeSeekPreview();
-  if (!preview) { hideSeekrPreview(); return; }
+  if (!preview) { resetSeekPreviewPlaceholder(); hideSeekrPreview(); return; }
   updateSeekrPreview(preview.positionMs, preview.clientX, preview.trigger);
 }
 
@@ -6819,8 +6820,18 @@ function probeSeekrSheet(sheetUrl) {
   probe.onerror = () => {
     if (vttUrl === seekrLoadedVttUrl) reportSeekrExpired();
   };
+  // Swaps the tile's shimmer for the sheet once it is ready.
+  probe.onload = () => {
+    if (vttUrl === seekrLoadedVttUrl && activeSeekPreview()) refreshSeekHover();
+  };
   seekrProbedSheets.set(sheetUrl, probe);
   probe.src = sheetUrl;
+}
+
+function seekrSheetLoaded(sheetUrl) {
+  probeSeekrSheet(sheetUrl);
+  const probe = seekrProbedSheets.get(sheetUrl);
+  return Boolean(probe && probe.complete && probe.naturalWidth > 0);
 }
 
 /** Preloads the sheet under the cursor and the nearest different sheets on either side. */
@@ -6848,7 +6859,13 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
   const frame = thumbfast && triggerEnabled ? currentThumbfastFrame() : null;
   const centerIdx = thumbfast ? (frame ? 0 : -1)
     : triggerEnabled ? findSeekrCueIndex(seekrCues, positionMs) : -1;
-  const hasPreview = centerIdx >= 0;
+  const centerCue = thumbfast || centerIdx < 0 ? null : seekrCues[centerIdx];
+  // Nothing to draw yet for the hovered time, but a frame is on its way: show the skeleton tile at once.
+  const awaiting = triggerEnabled && (thumbfast ? !frame
+    : centerIdx < 0 ? seekrPreviewPending() : !seekrSheetLoaded(centerCue.sheetUrl));
+  const placeholder = awaiting && !seekPreviewPlaceholderExpired();
+  if (!awaiting) resetSeekPreviewPlaceholder();
+  const hasPreview = (centerIdx >= 0 && !awaiting) || placeholder;
   setVisible(seekFilmstripCarousel, hasPreview);
   if (!hasPreview) {
     hideSeekrPreview();
@@ -6858,11 +6875,10 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
   seekHoverClientX = clientX;
   seekHoverContentKey = seekHoverSourceKey();
 
-  if (!thumbfast) preloadSeekrSheetsAround(centerIdx);
-  const centerCue = thumbfast ? null : seekrCues[centerIdx];
-  const tileWidth = thumbfast ? THUMBFAST_TILE_WIDTH : (centerCue && centerCue.w) || 144;
-  const tileHeight = thumbfast ? Math.round(THUMBFAST_TILE_WIDTH * frame.h / frame.w)
-    : (centerCue && centerCue.h) || 81;
+  if (centerCue) preloadSeekrSheetsAround(centerIdx);
+  const tileWidth = thumbfast ? THUMBFAST_TILE_WIDTH : (centerCue && centerCue.w) || (seekrCues[0] && seekrCues[0].w) || 144;
+  const tileHeight = frame ? Math.round(THUMBFAST_TILE_WIDTH * frame.h / frame.w)
+    : centerCue && centerCue.h ? centerCue.h : Math.round(tileWidth / seekPreviewVideoAspect());
 
   // Thumbfast decodes one frame per hovered time, so it always shows a single tile.
   const count = thumbfast ? 1 : seekPreviewCount(state.seekPreviewThumbnailCount);
@@ -6882,10 +6898,14 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
     const tileEl = previewTiles[index];
     const offset = index - 2;
     const selected = Math.abs(offset) <= sideFrames;
-    const cue = !hasPreview || !selected ? null
-      : thumbfast ? { sheetUrl: frame.url, x: 0, y: 0 } : seekrCues[centerIdx + offset];
+    const cue = !selected ? null
+      : frame ? { sheetUrl: frame.url, x: 0, y: 0 } : centerCue ? seekrCues[centerIdx + offset] : null;
+    // Without cues yet every slot of the strip is a skeleton; with cues, a slot past either end stays empty.
+    const loading = selected && (cue ? !thumbfast && !seekrSheetLoaded(cue.sheetUrl) : !centerCue && placeholder);
+    tileEl.classList.toggle("loading", loading);
     tileEl.style.display = selected ? "block" : "none";
-    tileEl.style.visibility = cue ? "visible" : "hidden";
+    tileEl.style.visibility = cue || loading ? "visible" : "hidden";
+    if (!cue) tileEl.style.backgroundImage = "none";
     tileEl.style.width = tileWidth + "px";
     tileEl.style.height = tileHeight + "px";
     tileEl.style.zoom = String(geometry.scale);
@@ -6907,6 +6927,41 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
   codeineSeekPreview.style.bottom = ((parentBottom - timelineRect.top + captionHeight) / ratio + 20 + tileHeight * geometry.scale * 0.04) + "px";
 
   codeineSeekPreview.classList.add("visible");
+}
+
+// Skeleton placeholder: shown while the hovered time has no frame yet, given up after a while so a source
+// that never answers does not leave a shimmer up for good. The next hover interaction tries again.
+const SEEK_PREVIEW_PLACEHOLDER_TIMEOUT_MS = 8000;
+let seekPreviewPlaceholderSince = 0;
+let seekPreviewPlaceholderTimer = 0;
+
+function resetSeekPreviewPlaceholder() {
+  seekPreviewPlaceholderSince = 0;
+  window.clearTimeout(seekPreviewPlaceholderTimer);
+  seekPreviewPlaceholderTimer = 0;
+}
+
+function seekPreviewPlaceholderExpired() {
+  if (!seekPreviewPlaceholderSince) {
+    seekPreviewPlaceholderSince = performance.now();
+    seekPreviewPlaceholderTimer = window.setTimeout(() => {
+      seekPreviewPlaceholderTimer = 0;
+      if (activeSeekPreview()) refreshSeekHover();
+    }, SEEK_PREVIEW_PLACEHOLDER_TIMEOUT_MS + 20);
+  }
+  return performance.now() - seekPreviewPlaceholderSince >= SEEK_PREVIEW_PLACEHOLDER_TIMEOUT_MS;
+}
+
+// Seekr has no cues yet but the lookup or the VTT download is still running.
+function seekrPreviewPending() {
+  return Boolean(state.seekPreviewLookupPending) || (Boolean(seekrLoadedVttUrl) && seekrCues.length === 0);
+}
+
+// The playing video's display aspect, so the skeleton has the frame's shape before a frame exists.
+function seekPreviewVideoAspect() {
+  const width = Number(state.videoWidth) || 0;
+  const height = Number(state.videoHeight) || 0;
+  return width > 0 && height > 0 ? Math.max(0.5, Math.min(4, width / height)) : 16 / 9;
 }
 
 // Thumbfast: the bridge decodes the hovered time on a second mpv instance and calls window.thumbfastFrame.

@@ -4841,6 +4841,38 @@ svg {
   overflow: hidden;
   transition: transform 160ms ease, opacity 160ms ease, border 160ms ease;
   flex-shrink: 0;
+  position: relative;
+}
+
+/* Skeleton shimmer while a tile's frame is still loading; fades out over the frame when it lands. */
+.seek-preview-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.09) 45%, rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.09) 55%, transparent 80%)
+      0 0 / 250% 100% no-repeat,
+    #14161c;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+}
+
+.seek-preview-card.loading::after {
+  opacity: 1;
+  animation: seek-preview-shimmer 1.3s linear infinite;
+}
+
+@keyframes seek-preview-shimmer {
+  from { background-position: 125% 0, 0 0; }
+  to { background-position: -125% 0, 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seek-preview-card.loading::after {
+    animation: none;
+    background: #1a1c22;
+  }
 }
 
 .seek-preview-card.tile-side {

@@ -584,7 +584,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         seekPreviewThumbnailCount = playerSettingsUiState.seekPreviewThumbnailCount,
         seekPreviewSizePercent = playerSettingsUiState.seekPreviewSizePercent,
         seekPreviewSource = if (isWindows) playerSettingsUiState.seekPreviewSource.key else SeekPreviewSource.SEEKR.key,
-        seekPreviewVttUrl = seekPreviewTrack?.vttUrl.orEmpty(),
+        seekPreviewRuntime = SeekPreviewRuntimeState(
+            vttUrl = seekPreviewTrack?.vttUrl.orEmpty(),
+            lookupPending = seekPreviewLookupPending,
+            videoWidth = playbackSnapshot.videoWidth,
+            videoHeight = playbackSnapshot.videoHeight,
+        ),
         seekrImdbId = resolvedImdbId.orEmpty(),
         seekrTmdbId = resolvedTmdbId ?: 0,
         seekrSeason = activeSeasonNumber ?: 0,

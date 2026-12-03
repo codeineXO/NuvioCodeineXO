@@ -222,6 +222,14 @@ object PlayerEdgeButtonGeometryStore {
     }
 }
 
+/** Seek preview inputs the player UI needs at runtime. */
+data class SeekPreviewRuntimeState(
+    val vttUrl: String = "",
+    val lookupPending: Boolean = false,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+)
+
 data class PlayerControlsState(
     val title: String = "",
     val mediaContentType: MediaContentType = MediaContentType.UNKNOWN,
@@ -233,7 +241,8 @@ data class PlayerControlsState(
     val seekPreviewThumbnailCount: Int = 5,
     val seekPreviewSizePercent: Int = 100,
     val seekPreviewSource: String = "thumbfast",
-    val seekPreviewVttUrl: String = "",
+    // Grouped: this class is at the JVM 255-slot limit for its default constructor, so new fields go in here.
+    val seekPreviewRuntime: SeekPreviewRuntimeState = SeekPreviewRuntimeState(),
     val seekrImdbId: String = "",
     val seekrTmdbId: Int = 0,
     val seekrSeason: Int = 0,

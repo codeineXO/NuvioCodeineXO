@@ -231,6 +231,8 @@ internal class PlayerScreenRuntime(
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
     val seekPreviewInteraction = com.nuvio.app.features.player.seekpreview.SeekPreviewInteraction()
     var seekPreviewTrack by mutableStateOf<com.nuvio.app.features.player.seekpreview.SeekrPreviewTrack?>(null)
+    // True while the first Seekr lookup for the current content runs, so the preview can show a placeholder.
+    var seekPreviewLookupPending by mutableStateOf(false)
     /** Seekr identity resolved at playback start; null while unresolved or unavailable. */
     var seekPreviewContent by mutableStateOf<com.nuvio.app.features.player.seekpreview.SeekrContent?>(null)
     var seekPreviewRefreshTick by mutableStateOf(0)
