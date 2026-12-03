@@ -2,6 +2,7 @@ package com.nuvio.app.features.p2p
 
 import com.nuvio.app.features.player.DesktopBufferPreset
 import com.nuvio.engine.NuvioEngineConfig
+import com.nuvio.engine.NuvioStorageMode
 import com.nuvio.engine.NuvioTorrentProfile
 import com.nuvio.engine.NuvioUploadMode
 import java.io.File
@@ -11,13 +12,21 @@ internal fun buildNuvioEngineConfig(
     cacheDirectory: File,
     uploadEnabled: Boolean,
     torrentProfile: P2pTorrentProfile,
-    diskCacheCapacityBytes: Long,
+    cacheSize: P2pCacheSize,
+    memoryStorageCapacityBytes: Long,
     windowBytes: Long = nuvioEngineWindowBytes(DesktopBufferPreset.Balanced),
 ): NuvioEngineConfig = NuvioEngineConfig(
     dataDirectory = stateDirectory,
     cacheDirectory = cacheDirectory,
+    // The fork sizes the read-ahead window from the buffer preset.
     memoryCacheCapacityBytes = windowBytes,
-    diskCacheCapacityBytes = diskCacheCapacityBytes,
+    diskCacheCapacityBytes = cacheSize.bytes,
+    storageMode = if (cacheSize == P2pCacheSize.MEMORY_ONLY) {
+        NuvioStorageMode.Memory
+    } else {
+        NuvioStorageMode.Disk
+    },
+    memoryStorageCapacityBytes = memoryStorageCapacityBytes,
     torrentProfile = when (torrentProfile) {
         P2pTorrentProfile.SOFT -> NuvioTorrentProfile.Soft
         P2pTorrentProfile.BALANCED -> NuvioTorrentProfile.Balanced
@@ -30,6 +39,11 @@ internal fun buildNuvioEngineConfig(
     },
     streamInactivityTimeoutMilliseconds = 0,
 )
+
+internal const val MaxDesktopP2pMemoryStorageBytes = 2L * 1024L * 1024L * 1024L
+
+internal fun desktopP2pMemoryStorageCapacityBytes(totalMemoryBytes: Long): Long =
+    (totalMemoryBytes / 8).coerceIn(MinP2pMemoryStorageBytes, MaxDesktopP2pMemoryStorageBytes)
 
 internal fun migrateNestedPayloadDirectory(cacheDirectory: File) {
     val payloadDirectory = File(cacheDirectory, "payload")

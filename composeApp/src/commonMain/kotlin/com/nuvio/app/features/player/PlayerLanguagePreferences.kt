@@ -378,18 +378,19 @@ private val LanguageNameAliases = mapOf(
     "zulu" to "zu",
 )
 
-// Longest names first, so "brazilian portuguese" wins over "portuguese". Sorted once: the player looks labels up
-// for every subtitle on each recomposition.
-private val LanguageNameAliasesLongestFirst by lazy {
-    LanguageNameAliases.entries.sortedByDescending { it.key.length }
-}
+private val WhitespaceRunRegex = Regex("\\s+")
 
-// Normalized code -> label of the first option with that code, matching a linear search over the options.
-private val AvailableLanguageLabelResByCode: Map<String, StringResource> by lazy {
+// Longest names are tried first. The sort is stable, so names of equal length keep their
+// declaration order.
+private val LanguageNameAliasesLongestFirst = LanguageNameAliases.entries
+    .sortedByDescending { it.key.length }
+
+// When several options normalize to the same code, the first one wins.
+private val LanguageLabelResByNormalizedCode: Map<String, StringResource> by lazy {
     buildMap {
         AvailableLanguageOptions.forEach { option ->
             val normalized = normalizeLanguageCode(option.code) ?: return@forEach
-            if (normalized !in this) put(normalized, option.labelRes)
+            getOrPut(normalized) { option.labelRes }
         }
     }
 }
@@ -406,7 +407,7 @@ fun normalizeLanguageCode(language: String?): String? {
         .replace('-', ' ')
         .replace('.', ' ')
         .replace('/', ' ')
-        .replace(Regex("\\s+"), " ")
+        .replace(WhitespaceRunRegex, " ")
         .trim()
 
     fun containsAny(vararg values: String): Boolean =
@@ -432,14 +433,16 @@ fun normalizeLanguageCode(language: String?): String? {
 
     LanguageCodeAliases[raw]?.let { return it.replace('_', '-').lowercase() }
     LanguageNameAliases[tokenized]?.let { return it }
-    LanguageNameAliasesLongestFirst
-        .firstOrNull { (name, _) ->
-            tokenized == name ||
+    // Exact names already returned above, and each pattern below needs a space in tokenized.
+    if (' ' in tokenized) {
+        LanguageNameAliasesLongestFirst
+            .firstOrNull { (name, _) ->
                 tokenized.startsWith("$name ") ||
-                tokenized.endsWith(" $name") ||
-                tokenized.contains(" $name ")
-        }
-        ?.let { return it.value }
+                    tokenized.endsWith(" $name") ||
+                    tokenized.contains(" $name ")
+            }
+            ?.let { return it.value }
+    }
 
     val primary = raw.substringBefore('-')
     val primaryAlias = LanguageCodeAliases[primary]?.replace('_', '-')?.lowercase()
@@ -465,7 +468,7 @@ fun languageMatchesPreference(trackLanguage: String?, targetLanguage: String): B
 
 internal fun languageLabelResForCode(code: String?): StringResource? {
     val normalized = normalizeLanguageCode(code) ?: return null
-    return AvailableLanguageLabelResByCode[normalized]
+    return LanguageLabelResByNormalizedCode[normalized]
 }
 
 @Composable

@@ -78,6 +78,7 @@ object StreamParser {
                     videoSize = parsedVideoSize,
                     filename = hintsObj?.string("filename"),
                     proxyHeaders = proxyHeaders,
+                    clearKeys = hintsObj?.get("clearKeys").toStreamClearKeys(),
                 ),
             )
         }

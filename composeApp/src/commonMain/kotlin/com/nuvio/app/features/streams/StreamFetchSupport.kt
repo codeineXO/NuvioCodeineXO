@@ -138,12 +138,13 @@ internal fun PluginRuntimeResult.toStreamItem(
                 ?: parseStreamSize(title)
                 ?: parseStreamSize(name)
             if (requestHeaders.isEmpty()) {
-                StreamBehaviorHints(videoSize = parsedVideoSize)
+                StreamBehaviorHints(videoSize = parsedVideoSize, clearKeys = clearKeys)
             } else {
                 StreamBehaviorHints(
                     notWebReady = true,
                     videoSize = parsedVideoSize,
                     proxyHeaders = StreamProxyHeaders(request = requestHeaders),
+                    clearKeys = clearKeys,
                 )
             }
         },

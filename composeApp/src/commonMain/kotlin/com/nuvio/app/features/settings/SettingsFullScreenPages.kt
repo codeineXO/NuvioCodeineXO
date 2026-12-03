@@ -16,6 +16,7 @@ import com.nuvio.app.core.ui.LocalDesktopSidebarContentInset
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.rememberAddonListRows
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
@@ -77,6 +78,7 @@ fun HomescreenSettingsScreen(
             sidebarContentInset = LocalDesktopSidebarContentInset.current,
             modifier = Modifier.fillMaxSize(),
             backgroundColor = if (auraBackgroundEnabled) Color.Transparent else MaterialTheme.nuvio.colors.background,
+            onReorder = ::moveSettingsListRow,
         ) {
             stickyHeader {
                 NuvioScreenHeader(
@@ -90,6 +92,7 @@ fun HomescreenSettingsScreen(
                 heroEnabled = homescreenSettingsUiState.heroEnabled,
                 showCatalogType = homescreenSettingsUiState.showCatalogType,
                 hideUnreleasedContent = homescreenSettingsUiState.hideUnreleasedContent,
+                followAddonsOrder = homescreenSettingsUiState.followAddonsOrder,
                 appInterface = homescreenSettingsUiState.appInterface,
                 posterGutterSize = homescreenSettingsUiState.posterGutterSize,
                 alwaysAnimateCollectionCards = homescreenSettingsUiState.alwaysAnimateCollectionCards,
@@ -182,9 +185,7 @@ fun AddonsSettingsScreen(
     onBack: () -> Unit,
 ) {
     val auraBackgroundEnabled by ThemeSettingsRepository.auraBackgroundEnabled.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) {
-        AddonRepository.initialize()
-    }
+    val addonListRows = rememberAddonListRows()
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (auraBackgroundEnabled) {
@@ -194,6 +195,7 @@ fun AddonsSettingsScreen(
             sidebarContentInset = LocalDesktopSidebarContentInset.current,
             modifier = Modifier.fillMaxSize(),
             backgroundColor = if (auraBackgroundEnabled) Color.Transparent else MaterialTheme.nuvio.colors.background,
+            onReorder = ::moveSettingsListRow,
         ) {
             stickyHeader {
                 NuvioScreenHeader(
@@ -202,7 +204,7 @@ fun AddonsSettingsScreen(
                     onBack = onBack,
                 )
             }
-            addonsSettingsContent()
+            addonsSettingsContent(addonListRows)
         }
     }
 }

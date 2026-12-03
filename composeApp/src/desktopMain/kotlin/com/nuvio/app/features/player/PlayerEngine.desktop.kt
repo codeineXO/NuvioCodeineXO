@@ -39,10 +39,13 @@ import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerHost
 import com.nuvio.app.features.player.desktop.NativeTransitionShield
 import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
+import com.nuvio.app.features.audiosync.createDesktopAudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.DesktopAutoSyncMpvPlatform
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.withContext
 
 @Composable
 actual fun PlatformPlayerSurface(
@@ -50,6 +53,7 @@ actual fun PlatformPlayerSurface(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -80,6 +84,7 @@ actual fun PlatformPlayerSurface(
             sourceAudioUrl = sourceAudioUrl,
             sourceAvailable = sourceAvailable,
             sourceHeaders = sourceHeaders,
+            clearKeys = clearKeys,
             externalSubtitles = externalSubtitles,
             modifier = modifier,
             playWhenReady = playWhenReady,
@@ -115,6 +120,7 @@ private fun NativePlayerSurface(
     sourceAudioUrl: String? = null,
     sourceAvailable: Boolean,
     sourceHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     modifier: Modifier,
     playWhenReady: Boolean,
@@ -141,18 +147,28 @@ private fun NativePlayerSurface(
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
     val autoSyncScope = rememberCoroutineScope()
     val autoSyncCoordinator = remember(sourceUrl, playbackHeaders, autoSyncScope) {
+        val subtitleHeaders: (String) -> Map<String, String> = { subtitleUrl ->
+            latestExternalSubtitles.value
+                .firstOrNull { it.url == subtitleUrl }
+                ?.headers
+                .orEmpty()
+        }
         AutoSyncMpvCoordinator(
             scope = autoSyncScope,
             sourceUrl = sourceUrl,
             sourceHeaders = playbackHeaders,
-            getSubtitleHeaders = { subtitleUrl ->
-                latestExternalSubtitles.value
-                    .firstOrNull { it.url == subtitleUrl }
-                    ?.headers
-                    .orEmpty()
-            },
+            getSubtitleHeaders = subtitleHeaders,
             getPreferredLanguage = { PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage },
             platform = DesktopAutoSyncMpvPlatform,
+            audioFallbackFactory = {
+                createDesktopAudioSyncFallback(
+                    scope = autoSyncScope,
+                    controller = controller,
+                    sourceUrl = sourceUrl,
+                    sourceHeaders = playbackHeaders,
+                    getSubtitleHeaders = subtitleHeaders,
+                )
+            },
         )
     }
     DisposableEffect(autoSyncCoordinator) {
@@ -255,6 +271,7 @@ private fun NativePlayerSurface(
         sourceUrl,
         sourceAudioUrl,
         playbackHeaders,
+        clearKeys,
         decoderPriority,
         nvidiaRtxSuperResolutionEnabled,
         nvidiaRtxHdrEnabled,
@@ -270,6 +287,7 @@ private fun NativePlayerSurface(
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
             sourceHeaders = playbackHeaders,
+            lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
             playWhenReady = playWhenReady,
             initialPositionMs = initialPositionMs,
             decoderPriority = decoderPriority,
@@ -323,10 +341,32 @@ private fun NativePlayerSurface(
         }
     }
 
+    val mprisPlayer = remember(controller) {
+        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            LinuxMprisPlayer(onCommand = { command ->
+                controller.dispatchMediaPlayback(
+                    when (command) {
+                        LinuxMediaCommand.Play -> true
+                        LinuxMediaCommand.Pause, LinuxMediaCommand.Stop -> false
+                        LinuxMediaCommand.PlayPause -> null
+                    },
+                )
+            })
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(mprisPlayer) {
+        mprisPlayer?.start()
+        onDispose { mprisPlayer?.close() }
+    }
+
     LaunchedEffect(controller) {
         AppPresenceState.current.collect { snapshot ->
             val player = snapshot as? PresenceSnapshot.Player
             controller.setNowPlayingMetadata(player?.title, player?.episodeLabel, player?.posterUrl)
+            mprisPlayer?.setMetadata(player?.title, player?.episodeLabel, player?.posterUrl)
         }
     }
 
@@ -341,7 +381,15 @@ private fun NativePlayerSurface(
         while (true) {
             if (sourceAvailable && controller.isAttachedTo(sourceUrl, playbackHeaders)) {
                 onControllerReady(readyController)
-                onSnapshot(controller.snapshot())
+                // Native reads block on libmpv; keep them off the UI thread.
+                val (snapshot, paused) = withContext(Dispatchers.IO) {
+                    controller.snapshot() to controller.isPausedForMediaControls()
+                }
+                // The source may have changed while reading: drop a snapshot from the outgoing handle.
+                if (controller.isAttachedTo(sourceUrl, playbackHeaders)) {
+                    onSnapshot(snapshot)
+                    mprisPlayer?.setPlaying(!paused)
+                }
             }
             delay(250L)
         }

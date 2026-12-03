@@ -24,11 +24,14 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.http.isSuccess
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,12 +73,10 @@ private fun gifDiskCacheFile(url: String): Path {
     return gifDiskCacheDir.resolve("$hash.gif")
 }
 
-private fun readGifDiskCache(url: String): ByteArray? {
+private fun readGifDiskCache(url: String): ByteArray? = runCatching {
     val file = gifDiskCacheFile(url)
-    return runCatching {
-        if (Files.exists(file)) Files.readAllBytes(file) else null
-    }.getOrNull()
-}
+    if (Files.exists(file)) Files.readAllBytes(file) else null
+}.getOrNull()
 
 private fun writeGifDiskCache(url: String, bytes: ByteArray) {
     runCatching {
@@ -108,7 +109,7 @@ private fun trimGifDiskCache() {
     }
 }
 
-private class GifCodecHolder(
+internal class GifCodecHolder(
     val codec: Codec,
     val frameDelaysMs: List<Long>,
     val width: Int,
@@ -134,61 +135,84 @@ private val gifLoaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 // share one download+decode instead of racing two network requests.
 private val inFlightGifLoads = mutableMapOf<String, Deferred<GifCodecHolder?>>()
 
-private suspend fun loadDesktopGifCodec(url: String): GifCodecHolder? {
-    synchronized(gifCodecCache) {
-        if (gifCodecCache.containsKey(url)) {
-            return gifCodecCache[url]
+// A decoded still image can be remembered without an animation. A failed load is retryable.
+private class DecodedGif(val holder: GifCodecHolder?)
+
+internal suspend fun loadDesktopGifCodec(url: String): GifCodecHolder? {
+    val deferred = synchronized(gifCodecCache) {
+        if (gifCodecCache.containsKey(url)) return gifCodecCache[url]
+
+        inFlightGifLoads[url] ?: gifLoaderScope.async(start = CoroutineStart.LAZY) {
+            val decoded = downloadSemaphore.withPermit { loadGifContent(url) }
+            if (decoded != null) {
+                synchronized(gifCodecCache) { gifCodecCache[url] = decoded.holder }
+            }
+            decoded?.holder
+        }.also { load ->
+            inFlightGifLoads[url] = load
+            load.invokeOnCompletion {
+                synchronized(gifCodecCache) {
+                    if (inFlightGifLoads[url] === load) inFlightGifLoads.remove(url)
+                }
+            }
         }
     }
-
-    val deferred = synchronized(inFlightGifLoads) {
-        inFlightGifLoads.getOrPut(url) {
-            gifLoaderScope.async { downloadSemaphore.withPermit { decodeGifCodec(url) } }
-        }
-    }
-
-    val holder = try {
-        deferred.await()
-    } finally {
-        synchronized(inFlightGifLoads) {
-            if (inFlightGifLoads[url] === deferred) inFlightGifLoads.remove(url)
-        }
-    }
-
-    synchronized(gifCodecCache) {
-        gifCodecCache[url] = holder
-    }
-    return holder
+    return deferred.await()
 }
 
-private suspend fun decodeGifCodec(url: String): GifCodecHolder? {
-    return try {
-        // Disk cache first - avoids a network round-trip on every fresh app launch.
-        val bytes = readGifDiskCache(url) ?: run {
-            val downloaded = desktopGifHttpClient.get(url) {
-                header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                )
-            }.body<ByteArray>()
-            writeGifDiskCache(url, downloaded)
-            downloaded
-        }
+private suspend fun loadGifContent(url: String): DecodedGif? {
+    val cachedBytes = readGifDiskCache(url)
+    if (cachedBytes != null) {
+        decodeGifBytes(cachedBytes)?.let { return it }
+        runCatching { Files.deleteIfExists(gifDiskCacheFile(url)) }
+    }
 
-        val codec = Codec.makeFromData(Data.makeFromBytes(bytes))
+    return try {
+        val response = desktopGifHttpClient.get(url) {
+            header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            )
+        }
+        if (!response.status.isSuccess()) return null
+
+        val bytes = response.body<ByteArray>()
+        val decoded = decodeGifBytes(bytes) ?: return null
+        writeGifDiskCache(url, bytes)
+        decoded
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun decodeGifBytes(bytes: ByteArray): DecodedGif? {
+    val codec = try {
+        Codec.makeFromData(Data.makeFromBytes(bytes))
+    } catch (_: Exception) {
+        return null
+    }
+
+    var retained = false
+    try {
         val count = codec.frameCount
-        if (count <= 1) return null
         val w = codec.width
         val h = codec.height
-        if (w <= 0 || h <= 0) return null
+        if (count < 1 || w <= 0 || h <= 0) return null
+        if (count == 1) return DecodedGif(null)
 
         val delays = List(count) { i ->
             val duration = codec.getFrameInfo(i).duration
             if (duration > 0) duration.toLong() else 100L
         }
-        GifCodecHolder(codec, delays, w, h)
+        val decoded = DecodedGif(GifCodecHolder(codec, delays, w, h))
+        retained = true
+        return decoded
     } catch (_: Exception) {
-        null
+        return null
+    } finally {
+        if (!retained) codec.close()
     }
 }
 

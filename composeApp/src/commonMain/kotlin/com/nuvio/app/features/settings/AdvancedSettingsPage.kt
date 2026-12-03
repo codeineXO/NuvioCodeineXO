@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.controller.audio.ControllerSoundSettings
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
@@ -46,6 +47,8 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds
+import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds_description
 import nuvio.composeapp.generated.resources.settings_advanced_clear_cw_cache
 import nuvio.composeapp.generated.resources.settings_advanced_clear_cw_cache_done
 import nuvio.composeapp.generated.resources.settings_advanced_clear_cw_cache_subtitle
@@ -78,6 +81,7 @@ import nuvio.composeapp.generated.resources.settings_advanced_remember_last_prof
 import nuvio.composeapp.generated.resources.settings_advanced_remember_last_profile_description
 import nuvio.composeapp.generated.resources.settings_advanced_section_cache
 import nuvio.composeapp.generated.resources.settings_advanced_section_discord
+import nuvio.composeapp.generated.resources.settings_advanced_section_controller
 import nuvio.composeapp.generated.resources.settings_advanced_section_startup
 import nuvio.composeapp.generated.resources.settings_advanced_section_windows_graphics
 import org.jetbrains.compose.resources.stringResource
@@ -245,6 +249,30 @@ internal fun LazyListScope.advancedSettingsContent(
                     },
                     onDismiss = { showActivityModeSheet = false },
                 )
+            }
+        }
+    }
+    if (ControllerSoundSettings.isSupported) {
+        item {
+            val soundsEnabledFlow = remember {
+                ControllerSoundSettings.ensureLoaded()
+                ControllerSoundSettings.enabled
+            }
+            val soundsEnabled by soundsEnabledFlow.collectAsStateWithLifecycle()
+
+            SettingsSection(
+                title = stringResource(Res.string.settings_advanced_section_controller),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_advanced_controller_sounds),
+                        description = stringResource(Res.string.settings_advanced_controller_sounds_description),
+                        checked = soundsEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = ControllerSoundSettings::setEnabled,
+                    )
+                }
             }
         }
     }

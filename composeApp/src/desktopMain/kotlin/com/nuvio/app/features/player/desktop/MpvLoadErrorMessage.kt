@@ -355,3 +355,15 @@ private fun prependMpvStatusExplanation(statusExplanation: String, technical: St
     if (detail.isBlank() || detail.equals(fallback, ignoreCase = true)) return explanation
     return "$explanation\n\n$detail"
 }
+
+/** The HTTP status in a failed load's [details] (same format as [mpvLoadErrorMessage]), if any. */
+internal fun mpvLoadErrorHttpStatus(details: String?): Int? {
+    var logLine: String? = null
+    details.orEmpty().lines().drop(1).forEach { entry ->
+        val parts = entry.split('\t', limit = 3)
+        if (parts.size != 3) return@forEach
+        val level = parts[0].toIntOrNull() ?: return@forEach
+        mpvUsefulLogLine(level, parts[1], parts[2])?.let { logLine = rememberMpvErrorLog(logLine, it) }
+    }
+    return mpvHttpStatusCode(logLine)
+}

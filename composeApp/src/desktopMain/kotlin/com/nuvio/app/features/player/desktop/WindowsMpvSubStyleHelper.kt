@@ -196,16 +196,9 @@ internal object WindowsMpvSubStyleHelper {
     private fun resolveMpvHandle(bridgeHandle: Long): MemorySegment? {
         if (bridgeHandle == 0L) return null
         return runCatching {
-            // handle is std::shared_ptr<WindowsMpvWebPlayer>*
-            val playerPtr = MemorySegment.ofAddress(bridgeHandle)
-                .reinterpret(16)
-                .get(ValueLayout.JAVA_LONG, 0L)
-            if (playerPtr == 0L) return null
-
-            // mpv_handle* is at offset 0x130 (304 bytes) inside WindowsMpvWebPlayer
-            val mpvPtr = MemorySegment.ofAddress(playerPtr)
-                .reinterpret(0x140)
-                .get(ValueLayout.JAVA_LONG, 0x130L)
+            // The bridge hands out the pointer: reading it at a fixed member offset broke whenever
+            // WindowsMpvWebPlayer gained a field.
+            val mpvPtr = NativePlayerBridge.windowsMpvHandle(bridgeHandle)
             if (mpvPtr == 0L) return null
 
             val mpvSeg = MemorySegment.ofAddress(mpvPtr)

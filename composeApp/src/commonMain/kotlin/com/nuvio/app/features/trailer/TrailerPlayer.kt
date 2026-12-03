@@ -31,6 +31,7 @@ import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerControlsAction
+import com.nuvio.app.features.player.PlayerControlTheme
 import com.nuvio.app.features.player.PlayerControlsState
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
@@ -140,30 +141,32 @@ private fun TrailerPlaybackSurface(
             title = title,
             playerUiMode = playerSettings.playerUiMode.storageKey,
             showRemainingTime = playerSettings.showRemainingTime,
-            themeAccentColor = themeColors.accent.toCssColorString(),
-            themeAccentGradientColors = accentGradient
-                .takeIf { it.size > 1 }
-                .orEmpty()
-                .map { it.toCssColorString() },
-            themeAccentStrongColor = themeColors.accentStrong.toCssColorString(),
-            themeOnAccentColor = themeColors.onAccent.toCssColorString(),
-            themeFocusColor = themeColors.focusRing.toCssColorString(),
-            themeSelectedSurfaceColor = themeColors.accent.copy(alpha = 0.24f).toCssColorString(),
-            themeSelectedSurfaceHoverColor = themeColors.accent.copy(alpha = 0.34f).toCssColorString(),
-            themeSelectedRingColor = themeColors.accent.copy(alpha = 0.35f).toCssColorString(),
-            themeTimelineFillColor = themeColors.playerTimelineFill.toCssColorString(),
-            themeTimelineTrackColor = themeColors.playerTimelineTrack.toCssColorString(),
-            themeBufferingColor = themeColors.playerBuffering.toCssColorString(),
-            themeBufferingTrackColor = themeColors.playerBuffering.copy(alpha = 0.35f).toCssColorString(),
-            themeControlForegroundColor = themeColors.playerControlsForeground.toCssColorString(),
-            themeSurfaceElevatedColor = themeColors.surfaceElevated.toCssColorString(),
-            themeSurfaceCardColor = themeColors.surfaceCard.toCssColorString(),
-            themeSurfacePopoverColor = themeColors.surfacePopover.toCssColorString(),
-            themeTextPrimaryColor = themeColors.textPrimary.toCssColorString(),
-            themeTextSecondaryColor = themeColors.textSecondary.toCssColorString(),
-            themeTextMutedColor = themeColors.textMuted.toCssColorString(),
-            themeBorderDefaultColor = themeColors.borderDefault.toCssColorString(),
-            themeDangerColor = themeColors.danger.toCssColorString(),
+            theme = PlayerControlTheme(
+                themeAccentColor = themeColors.accent.toCssColorString(),
+                themeAccentGradientColors = accentGradient
+                    .takeIf { it.size > 1 }
+                    .orEmpty()
+                    .map { it.toCssColorString() },
+                themeAccentStrongColor = themeColors.accentStrong.toCssColorString(),
+                themeOnAccentColor = themeColors.onAccent.toCssColorString(),
+                themeFocusColor = themeColors.focusRing.toCssColorString(),
+                themeSelectedSurfaceColor = themeColors.accent.copy(alpha = 0.24f).toCssColorString(),
+                themeSelectedSurfaceHoverColor = themeColors.accent.copy(alpha = 0.34f).toCssColorString(),
+                themeSelectedRingColor = themeColors.accent.copy(alpha = 0.35f).toCssColorString(),
+                themeTimelineFillColor = themeColors.playerTimelineFill.toCssColorString(),
+                themeTimelineTrackColor = themeColors.playerTimelineTrack.toCssColorString(),
+                themeBufferingColor = themeColors.playerBuffering.toCssColorString(),
+                themeBufferingTrackColor = themeColors.playerBuffering.copy(alpha = 0.35f).toCssColorString(),
+                themeControlForegroundColor = themeColors.playerControlsForeground.toCssColorString(),
+                themeSurfaceElevatedColor = themeColors.surfaceElevated.toCssColorString(),
+                themeSurfaceCardColor = themeColors.surfaceCard.toCssColorString(),
+                themeSurfacePopoverColor = themeColors.surfacePopover.toCssColorString(),
+                themeTextPrimaryColor = themeColors.textPrimary.toCssColorString(),
+                themeTextSecondaryColor = themeColors.textSecondary.toCssColorString(),
+                themeTextMutedColor = themeColors.textMuted.toCssColorString(),
+                themeBorderDefaultColor = themeColors.borderDefault.toCssColorString(),
+                themeDangerColor = themeColors.danger.toCssColorString(),
+            ),
         )
     }
 

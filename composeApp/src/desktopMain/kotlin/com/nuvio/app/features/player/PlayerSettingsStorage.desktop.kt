@@ -43,6 +43,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     private const val playerUiScaleKey = "player_ui_scale"
     private const val autoSkipMovieCreditsKey = "auto_skip_movie_credits"
     private const val preloadNextEpisodeSourcesKey = "preload_next_episode_sources"
+    private const val stillWatchingEnabledKey = "still_watching_enabled"
+    private const val stillWatchingEpisodeThresholdKey = "still_watching_episode_threshold"
     private const val exoNativeMemoryEnabledKey = "exo_native_memory_enabled"
     private const val vodCacheEnabledKey = "vod_cache_enabled"
     private const val vodCacheSizeModeKey = "vod_cache_size_mode"
@@ -169,6 +171,10 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     actual fun savePlayerUiMode(mode: String) = saveString(playerUiModeKey, mode)
     actual fun loadPreloadNextEpisodeSources(): Boolean? = loadBoolean(preloadNextEpisodeSourcesKey)
     actual fun savePreloadNextEpisodeSources(enabled: Boolean) = saveBoolean(preloadNextEpisodeSourcesKey, enabled)
+    actual fun loadStillWatchingEnabled(): Boolean? = loadBoolean(stillWatchingEnabledKey)
+    actual fun saveStillWatchingEnabled(enabled: Boolean) = saveBoolean(stillWatchingEnabledKey, enabled)
+    actual fun loadStillWatchingEpisodeThreshold(): Int? = loadInt(stillWatchingEpisodeThresholdKey)
+    actual fun saveStillWatchingEpisodeThreshold(threshold: Int) = saveInt(stillWatchingEpisodeThresholdKey, threshold)
     actual fun loadExoNativeMemoryEnabled(): Boolean? = loadBoolean(exoNativeMemoryEnabledKey)
     actual fun saveExoNativeMemoryEnabled(enabled: Boolean) = saveBoolean(exoNativeMemoryEnabledKey, enabled)
     actual fun loadVodCacheEnabled(): Boolean? = loadBoolean(vodCacheEnabledKey)
@@ -524,6 +530,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
             skipIntroEnabledKey,
             autoSkipSegmentTypesKey,
             preloadNextEpisodeSourcesKey,
+            stillWatchingEnabledKey,
+            stillWatchingEpisodeThresholdKey,
             exoNativeMemoryEnabledKey,
             vodCacheEnabledKey,
             vodCacheSizeModeKey,
@@ -610,6 +618,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
             store.getInt(scoped(streamAutoPlayFallbackStartupTimeoutSecondsKey))?.let { put(streamAutoPlayFallbackStartupTimeoutSecondsKey, encodeSyncInt(it)) }
             store.getBoolean(scoped(skipIntroEnabledKey))?.let { put(skipIntroEnabledKey, encodeSyncBoolean(it)) }
             store.getBoolean(scoped(preloadNextEpisodeSourcesKey))?.let { put(preloadNextEpisodeSourcesKey, encodeSyncBoolean(it)) }
+            store.getBoolean(scoped(stillWatchingEnabledKey))?.let { put(stillWatchingEnabledKey, encodeSyncBoolean(it)) }
+            store.getInt(scoped(stillWatchingEpisodeThresholdKey))?.let { put(stillWatchingEpisodeThresholdKey, encodeSyncInt(it)) }
             store.getBoolean(scoped(autoSkipMovieCreditsKey))?.let { put(autoSkipMovieCreditsKey, encodeSyncBoolean(it)) }
             store.getBoolean(scoped(autoSkipPostCreditsKey))?.let { put(autoSkipPostCreditsKey, encodeSyncBoolean(it)) }
             store.getStringSet(scoped(autoSkipSegmentTypesKey))?.let { put(autoSkipSegmentTypesKey, encodeSyncStringSet(it)) }
@@ -688,6 +698,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
             payload.decodeSyncInt(streamAutoPlayFallbackStartupTimeoutSecondsKey)?.let { store.putInt(scoped(streamAutoPlayFallbackStartupTimeoutSecondsKey), it) }
             payload.decodeSyncBoolean(skipIntroEnabledKey)?.let { store.putBoolean(scoped(skipIntroEnabledKey), it) }
             payload.decodeSyncBoolean(preloadNextEpisodeSourcesKey)?.let { store.putBoolean(scoped(preloadNextEpisodeSourcesKey), it) }
+            payload.decodeSyncBoolean(stillWatchingEnabledKey)?.let { store.putBoolean(scoped(stillWatchingEnabledKey), it) }
+            payload.decodeSyncInt(stillWatchingEpisodeThresholdKey)?.let { store.putInt(scoped(stillWatchingEpisodeThresholdKey), it) }
             payload.decodeSyncBoolean(autoSkipMovieCreditsKey)?.let { store.putBoolean(scoped(autoSkipMovieCreditsKey), it) }
             payload.decodeSyncBoolean(autoSkipPostCreditsKey)?.let { store.putBoolean(scoped(autoSkipPostCreditsKey), it) }
             payload.decodeSyncStringSet(autoSkipSegmentTypesKey)?.let { store.putStringSet(scoped(autoSkipSegmentTypesKey), it) }

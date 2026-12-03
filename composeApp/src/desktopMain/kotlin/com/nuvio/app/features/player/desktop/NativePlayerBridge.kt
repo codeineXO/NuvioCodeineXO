@@ -6,8 +6,9 @@ import com.nuvio.app.core.storage.DesktopStorage
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun interface NativePlayerEventSink {
+internal interface NativePlayerEventSink {
     fun onPlayerEvent(type: String, value: Double)
+    fun onPlayerLog(prefix: String, level: Int, text: String)
 }
 
 internal object NativePlayerBridge {
@@ -64,6 +65,7 @@ internal object NativePlayerBridge {
         sourceUrl: String,
         audioUrl: String,
         headerLines: Array<String>,
+        lavfOptions: String,
         playWhenReady: Boolean,
         initialPositionMs: Long,
         controlsPageUrl: String,
@@ -78,6 +80,7 @@ internal object NativePlayerBridge {
         sourceUrl: String,
         audioUrl: String,
         headerLines: Array<String>,
+        lavfOptions: String,
         playWhenReady: Boolean,
         initialPositionMs: Long,
         controlsPageUrl: String,
@@ -95,6 +98,9 @@ internal object NativePlayerBridge {
 
     external fun validateWindowsMpvOptions(options: Array<String>): Array<String?>
     external fun usedDefaultWindowsMpvConfig(handle: Long): Boolean
+
+    /** The player's mpv_handle pointer (Windows), or 0 when the player is gone. */
+    external fun windowsMpvHandle(handle: Long): Long
     external fun windowsPlaybackStatsJson(handle: Long): String?
     /** The libmpv error the last file ended with, then its recent "level\tprefix\ttext" messages. */
     external fun windowsLoadErrorDetails(handle: Long): String?

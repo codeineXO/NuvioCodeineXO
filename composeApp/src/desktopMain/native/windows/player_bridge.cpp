@@ -1646,6 +1646,13 @@ class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPla
     };
 
 public:
+    // ClearKey keys for FFmpeg's DASH/MP4/HLS demuxers (see clearKeyLavfOptions), set before
+    // initialize() starts the UI thread that reads it. Never logged.
+    std::string lavfOptions;
+
+    // For the Kotlin-side mpv property helper (WindowsMpvSubStyleHelper); replaces reading a fixed member offset.
+    mpv_handle *mpvHandle() const { return mpv; }
+
     void initialize(
         HWND host,
         const std::string &sourceUrl,
@@ -1661,7 +1668,8 @@ public:
         std::vector<std::string> options,
         bool invalidConfig,
         jobject sink,
-        jmethodID method
+        jmethodID method,
+        jmethodID logMethodId
     ) {
         if (!host || !IsWindow(host)) {
             throw std::runtime_error("Unable to resolve the AWT host HWND for native playback.");
@@ -1670,6 +1678,7 @@ public:
         javaVm = vm;
         eventSink = sink;
         eventMethod = method;
+        logMethod = logMethodId;
         hostHwnd = host;
         customOptions = std::move(options);
         customConfigFallback = invalidConfig;
@@ -1980,6 +1989,7 @@ public:
             eventSink = nullptr;
         }
         eventMethod = nullptr;
+        logMethod = nullptr;
         javaVm = nullptr;
     }
 
@@ -2892,6 +2902,7 @@ private:
     JavaVM *javaVm = nullptr;
     jobject eventSink = nullptr;
     jmethodID eventMethod = nullptr;
+    jmethodID logMethod = nullptr;
 
     std::atomic_bool controlsWebReady = false;
     std::atomic_bool layoutSubviewsPending = false;
@@ -3423,6 +3434,9 @@ private:
             if (!startupAudioLanguages.empty() && !userOptionSetLocked("alang")) {
                 api.setPropertyString(mpv, "alang", startupAudioLanguages.c_str());
                 appliedAudioLanguages = startupAudioLanguages;
+            }
+            if (!lavfOptions.empty()) {
+                setMpvOptionStringLocked("demuxer-lavf-o", lavfOptions.c_str());
             }
 
             int commandResult = loadSourceLocked(sourceUrl);
@@ -4331,6 +4345,25 @@ private:
         }
     }
 
+    void sendPlayerLog(const char *prefix, int level, const char *text) {
+        if (!eventSink || !logMethod || !text) return;
+        bool didAttach = false;
+        JNIEnv *env = jniEnvDidAttach(&didAttach);
+        if (!env) return;
+
+        jstring prefixText = newJavaStringUtf8(env, prefix ? prefix : "");
+        jstring messageText = newJavaStringUtf8(env, text);
+        env->CallVoidMethod(eventSink, logMethod, prefixText, (jint)level, messageText);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        if (prefixText) env->DeleteLocalRef(prefixText);
+        if (messageText) env->DeleteLocalRef(messageText);
+        if (didAttach) {
+            javaVm->DetachCurrentThread();
+        }
+    }
+
     void setMpvOptionStringLocked(const char *name, const char *value) {
         (void)mpvApi().setOptionString(mpv, name, value);
     }
@@ -4839,6 +4872,7 @@ static jlong createWindowsPlayer(
     jstring sourceUrl,
     jstring audioUrl,
     jobjectArray headerLines,
+    jstring lavfOptions,
     jboolean playWhenReady,
     jlong initialPositionMs,
     jstring controlsPageUrl,
@@ -4865,10 +4899,16 @@ static jlong createWindowsPlayer(
 
     jobject eventSinkRef = nullptr;
     jmethodID eventMethod = nullptr;
+    jmethodID logMethod = nullptr;
     if (eventSink) {
         eventSinkRef = env->NewGlobalRef(eventSink);
         jclass eventSinkClass = env->GetObjectClass(eventSink);
         eventMethod = env->GetMethodID(eventSinkClass, "onPlayerEvent", "(Ljava/lang/String;D)V");
+        logMethod = env->GetMethodID(eventSinkClass, "onPlayerLog", "(Ljava/lang/String;ILjava/lang/String;)V");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            logMethod = nullptr;
+        }
         env->DeleteLocalRef(eventSinkClass);
         if (!eventMethod) {
             if (eventSinkRef) env->DeleteGlobalRef(eventSinkRef);
@@ -4879,6 +4919,7 @@ static jlong createWindowsPlayer(
 
     auto player = std::make_shared<WindowsMpvWebPlayer>();
     if (audioLanguages) player->setStartupAudioLanguages(jstringToUtf8(env, audioLanguages));
+    player->lavfOptions = jstringToUtf8(env, lavfOptions);
     try {
         player->initialize(
             hostHwnd,
@@ -4895,7 +4936,8 @@ static jlong createWindowsPlayer(
             std::move(customOptions),
             invalidConfig,
             eventSinkRef,
-            eventMethod
+            eventMethod,
+            logMethod
         );
     } catch (const std::exception &error) {
         player->shutdown();
@@ -4914,19 +4956,19 @@ static jlong createWindowsPlayer(
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
-    JNIEnv *env, jobject, jlong host, jstring source, jstring audio, jobjectArray headers,
+    JNIEnv *env, jobject, jlong host, jstring source, jstring audio, jobjectArray headers, jstring lavf,
     jboolean play, jlong position, jstring controls, jint decoder, jboolean rtx, jboolean rtxHdr, jobject sink
 ) {
-    return createWindowsPlayer(env, host, source, audio, headers, play, position, controls, decoder, rtx, rtxHdr, nullptr, false, nullptr, sink);
+    return createWindowsPlayer(env, host, source, audio, headers, lavf, play, position, controls, decoder, rtx, rtxHdr, nullptr, false, nullptr, sink);
 }
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_createWindows(
-    JNIEnv *env, jobject, jlong host, jstring source, jstring audio, jobjectArray headers,
+    JNIEnv *env, jobject, jlong host, jstring source, jstring audio, jobjectArray headers, jstring lavf,
     jboolean play, jlong position, jstring controls, jint decoder, jboolean rtx, jboolean rtxHdr, jobjectArray options,
     jstring audioLanguages, jobject sink
 ) {
-    return createWindowsPlayer(env, host, source, audio, headers, play, position, controls, decoder, rtx, rtxHdr, options, !options, audioLanguages, sink);
+    return createWindowsPlayer(env, host, source, audio, headers, lavf, play, position, controls, decoder, rtx, rtxHdr, options, !options, audioLanguages, sink);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -4949,6 +4991,12 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setDebugLogging(
         for (const auto &entry : playerHandles) players.push_back(entry.second);
     }
     for (const auto &player : players) player->applyDebugLogLevel();
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_windowsMpvHandle(JNIEnv *, jobject, jlong handle) {
+    const auto player = playerFromHandle(handle);
+    return player ? (jlong)(intptr_t)player->mpvHandle() : 0;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

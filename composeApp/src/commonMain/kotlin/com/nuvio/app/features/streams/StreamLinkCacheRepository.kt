@@ -25,6 +25,7 @@ data class CachedStreamLink(
     val streamDescription: String? = null,
     val releaseText: String? = null,
     val classificationHint: com.nuvio.app.features.player.MediaClassificationHint? = null,
+    val clearKeys: String? = null,
     /** A built-in Usenet release's NZB, kept without its indexer's API key; [url] is then blank. */
     val nzbUrl: String? = null,
     /** The kept release's name, which its binge group and outcome are found by. */
@@ -49,7 +50,13 @@ internal fun CachedStreamLink.toPlaybackStream(): StreamItem = StreamItem(
     addonLogo = addonLogo,
     streamType = streamType,
     classificationHint = classificationHint,
-    behaviorHints = StreamBehaviorHints(filename = filename, videoSize = videoSize, videoHash = videoHash, bingeGroup = bingeGroup),
+    behaviorHints = StreamBehaviorHints(
+        filename = filename,
+        videoSize = videoSize,
+        videoHash = videoHash,
+        bingeGroup = bingeGroup,
+        clearKeys = clearKeys,
+    ),
 )
 
 object StreamLinkCacheRepository {
@@ -91,6 +98,7 @@ object StreamLinkCacheRepository {
         streamDescription: String? = null,
         releaseText: String? = null,
         classificationHint: com.nuvio.app.features.player.MediaClassificationHint? = null,
+        clearKeys: String? = null,
         nzbUrl: String? = null,
         releaseTitle: String? = null,
         publishedAt: Long? = null,
@@ -118,6 +126,7 @@ object StreamLinkCacheRepository {
             streamDescription = streamDescription,
             releaseText = releaseText,
             classificationHint = com.nuvio.app.features.player.MediaClassification.fromHint(classificationHint)?.toHint(),
+            clearKeys = clearKeys,
             nzbUrl = nzbUrl,
             releaseTitle = releaseTitle,
             publishedAt = publishedAt,

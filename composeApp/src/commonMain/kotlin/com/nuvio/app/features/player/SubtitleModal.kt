@@ -108,20 +108,22 @@ fun SubtitleModal(
     )
     val subtitleStructureKey = subtitleTracksStructureKey(subtitleTracks)
     val addonStructureKey = addonSubtitlesStructureKey(addonSubtitles)
+    val preferredLanguages = remember(preferredSubtitleLanguage, secondaryPreferredSubtitleLanguage) {
+        preferredSubtitleTargets(preferredSubtitleLanguage, secondaryPreferredSubtitleLanguage)
+    }
+    val filtersToPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && preferredLanguages.isNotEmpty()
     val languageItems = remember(
         subtitleStructureKey,
         addonStructureKey,
-        preferredSubtitleLanguage,
-        secondaryPreferredSubtitleLanguage,
-        subtitleStyle.showOnlyPreferredLanguages,
+        preferredLanguages,
+        filtersToPreferredLanguages,
         playbackLanguageKey,
     ) {
         buildSubtitleLanguageItems(
             subtitleTracks = subtitleTracks,
             addonSubtitles = addonSubtitles,
-            preferredLanguage = preferredSubtitleLanguage,
-            secondaryPreferredLanguage = secondaryPreferredSubtitleLanguage,
-            showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+            preferredLanguages = preferredLanguages,
+            showOnlyPreferredLanguages = filtersToPreferredLanguages,
             selectedLanguageKey = playbackLanguageKey,
         )
     }
@@ -181,8 +183,8 @@ fun SubtitleModal(
             val railMaxHeight = (maxHeight - 72.dp).coerceAtLeast(120.dp)
 
             Column(
-                modifier = Modifier.align(Alignment.BottomStart),
-                verticalArrangement = Arrangement.Bottom,
+                modifier = Modifier.align(Alignment.TopStart),
+                verticalArrangement = Arrangement.Top,
             ) {
                 Text(
                     text = stringResource(Res.string.compose_player_subtitles),

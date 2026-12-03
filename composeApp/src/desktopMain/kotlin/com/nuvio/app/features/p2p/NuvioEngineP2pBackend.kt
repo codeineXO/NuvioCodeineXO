@@ -30,7 +30,9 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.sun.management.OperatingSystemMXBean
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -589,7 +591,7 @@ internal object NuvioEngineP2pBackend {
         val configurationKey = EngineConfigurationKey(
             uploadEnabled = settings.enableUpload,
             torrentProfile = settings.torrentProfile,
-            diskCacheCapacityBytes = settings.cacheSize.bytes,
+            cacheSize = settings.cacheSize,
             windowBytes = nuvioEngineWindowBytes(DesktopBufferPreset.Balanced)
         )
 
@@ -618,7 +620,8 @@ internal object NuvioEngineP2pBackend {
                 cacheDirectory = cacheDirectory,
                 uploadEnabled = configurationKey.uploadEnabled,
                 torrentProfile = configurationKey.torrentProfile,
-                diskCacheCapacityBytes = configurationKey.diskCacheCapacityBytes,
+                cacheSize = configurationKey.cacheSize,
+                memoryStorageCapacityBytes = memoryStorageCapacityBytes(),
                 windowBytes = configurationKey.windowBytes
             )
         ).also {
@@ -750,7 +753,7 @@ internal object NuvioEngineP2pBackend {
                     val nowMs = elapsedMillis(startedAt)
                     if (nowMs >= nextCacheEnforceAtMs) {
                         nextCacheEnforceAtMs = nowMs + 4000L
-                        val capacity = engineConfigurationKey?.diskCacheCapacityBytes
+                        val capacity = engineConfigurationKey?.cacheSize?.bytes
                             ?: P2pSettingsRepository.uiState.value.cacheSize.bytes
                         val cacheDirectory = DesktopStorage.cacheDir.resolve("nuvio-engine/payload").toFile()
                         val currentUsed = if (cacheDirectory.exists()) measureAllocatedDiskBytes(cacheDirectory) else 0L
@@ -951,9 +954,16 @@ internal object NuvioEngineP2pBackend {
     private data class EngineConfigurationKey(
         val uploadEnabled: Boolean,
         val torrentProfile: P2pTorrentProfile,
-        val diskCacheCapacityBytes: Long,
+        val cacheSize: P2pCacheSize,
         val windowBytes: Long
     )
+
+    private fun memoryStorageCapacityBytes(): Long {
+        val totalMemoryBytes = (ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean)
+            ?.totalMemorySize
+            ?: 0L
+        return desktopP2pMemoryStorageCapacityBytes(totalMemoryBytes)
+    }
 
     private data class DetachedStream(
         val engine: NuvioEngine?,

@@ -35,6 +35,8 @@ data class HomeCatalogSettingsItem(
     val isCollection: Boolean = false,
     val collectionId: String? = null,
     val isPinnedToTop: Boolean = false,
+    val canReorder: Boolean = true,
+    val addonKey: String? = null,
 ) {
     val displayTitle: String
         get() = customTitle.ifBlank { defaultTitle }
@@ -47,6 +49,7 @@ data class HomeCatalogSettingsUiState(
     val appInterface: AppInterface = AppInterface.Default,
     val posterGutterSize: PosterGutterSize = PosterGutterSize.Narrow,
     val alwaysAnimateCollectionCards: Boolean = false,
+    val followAddonsOrder: Boolean = false,
     val items: List<HomeCatalogSettingsItem> = emptyList(),
 ) {
     val scrollPostersLayoutEnabled: Boolean get() = appInterface == AppInterface.ScrollPosters
@@ -62,6 +65,8 @@ data class HomeCatalogSettingsUiState(
             append(appInterface.key)
             append('|')
             append(posterGutterSize.key)
+            append('|')
+            append(followAddonsOrder)
             append('|')
             append(
                 items.joinToString(separator = "|") { item ->
@@ -106,6 +111,7 @@ private data class StoredHomeCatalogSettingsPayload(
     val scrollPostersLayoutEnabled: Boolean? = null,
     val posterGutterSize: String = PosterGutterSize.Narrow.key,
     val alwaysAnimateCollectionCards: Boolean = false,
+    val followAddonsOrder: Boolean = false,
     val items: List<StoredHomeCatalogPreference> = emptyList(),
 )
 
@@ -149,6 +155,7 @@ object HomeCatalogSettingsRepository {
     private var appInterface = AppInterface.Default
     private var posterGutterSize = PosterGutterSize.Narrow
     private var alwaysAnimateCollectionCards = false
+    private var followAddonsOrder = false
 
     fun onProfileChanged() {
         hasLoaded = false
@@ -159,6 +166,7 @@ object HomeCatalogSettingsRepository {
         appInterface = AppInterface.Default
         posterGutterSize = PosterGutterSize.Narrow
         alwaysAnimateCollectionCards = false
+        followAddonsOrder = false
         definitions = emptyList()
         collectionDefinitions = emptyList()
         snapshotRef.value = emptySnapshot
@@ -181,6 +189,7 @@ object HomeCatalogSettingsRepository {
         appInterface = AppInterface.Default
         posterGutterSize = PosterGutterSize.Narrow
         alwaysAnimateCollectionCards = false
+        followAddonsOrder = false
         snapshotRef.value = emptySnapshot
         lastPersistedPayload = null
         _uiState.value = HomeCatalogSettingsUiState()
@@ -308,6 +317,15 @@ object HomeCatalogSettingsRepository {
         HomeRepository.applyCurrentSettings()
     }
 
+    fun setFollowAddonsOrder(enabled: Boolean) {
+        ensureLoaded()
+        if (followAddonsOrder == enabled) return
+        followAddonsOrder = enabled
+        publish()
+        persist()
+        HomeRepository.applyCurrentSettings()
+    }
+
     fun setHeroSourceEnabled(key: String, enabled: Boolean) {
         updatePreference(key, pushRemote = false) { preference ->
             if (!enabled) {
@@ -338,6 +356,7 @@ object HomeCatalogSettingsRepository {
         showCatalogType = true
         hideUnreleasedContent = false
         alwaysAnimateCollectionCards = false
+        followAddonsOrder = false
         preferences = emptyMap()
         normalizePreferences()
         publish()
@@ -356,12 +375,33 @@ object HomeCatalogSettingsRepository {
 
     fun moveByIndex(fromIndex: Int, toIndex: Int) {
         ensureLoaded()
-        val allKeys = allOrderedKeys()
-        if (allKeys.isEmpty()) return
-        if (fromIndex !in allKeys.indices || toIndex !in allKeys.indices) return
-        if (fromIndex == toIndex) return
-        val orderedKeys = allKeys.toMutableList()
-        orderedKeys.add(toIndex, orderedKeys.removeAt(fromIndex))
+        moveInEffectiveOrder(effectiveOrderedKeys(), fromIndex, toIndex)
+    }
+
+    fun moveByKey(fromKey: String, toKey: String): Boolean {
+        ensureLoaded()
+        val allKeys = effectiveOrderedKeys()
+        return moveInEffectiveOrder(allKeys, allKeys.indexOf(fromKey), allKeys.indexOf(toKey))
+    }
+
+    private fun moveInEffectiveOrder(allKeys: List<String>, fromIndex: Int, toIndex: Int): Boolean {
+        if (allKeys.isEmpty()) return false
+        if (fromIndex !in allKeys.indices || toIndex !in allKeys.indices) return false
+        if (fromIndex == toIndex) return false
+        val pinnedKeys = pinnedCollectionKeys()
+        if (allKeys[fromIndex] in pinnedKeys || allKeys[toIndex] in pinnedKeys) return false
+        val orderedKeys = if (followAddonsOrder) {
+            dragCollectionOverAddonBlock(
+                order = allKeys,
+                key = allKeys[fromIndex],
+                targetKey = allKeys[toIndex],
+                collectionKeys = collectionDefinitions.mapTo(mutableSetOf()) { it.key },
+                pinnedKeys = pinnedKeys,
+                ownerOf = catalogOwnerOf(),
+            ) ?: return false
+        } else {
+            allKeys.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+        }
         val updatedPreferences = preferences.toMutableMap()
         orderedKeys.forEachIndexed { index, itemKey ->
             val current = updatedPreferences[itemKey] ?: return@forEachIndexed
@@ -372,6 +412,7 @@ object HomeCatalogSettingsRepository {
         persist()
         HomeRepository.applyCurrentSettings()
         HomeCatalogSettingsSyncService.triggerPush()
+        return true
     }
 
     private fun ensureLoaded() {
@@ -393,6 +434,7 @@ object HomeCatalogSettingsRepository {
             appInterface = AppInterface.fromStored(parsedPayload.appInterface, parsedPayload.scrollPostersLayoutEnabled)
             posterGutterSize = PosterGutterSize.fromKey(parsedPayload.posterGutterSize)
             alwaysAnimateCollectionCards = parsedPayload.alwaysAnimateCollectionCards
+            followAddonsOrder = parsedPayload.followAddonsOrder
             preferences = parsedPayload.items.associateBy { it.key }
             publish()
             return
@@ -455,6 +497,7 @@ object HomeCatalogSettingsRepository {
     }
 
     private fun publish() {
+        val effectiveOrder = effectiveOrderIndex()
         snapshotRef.value = HomeCatalogSettingsSnapshot(
             heroEnabled = heroEnabled,
             showCatalogType = showCatalogType,
@@ -462,12 +505,12 @@ object HomeCatalogSettingsRepository {
             appInterface = appInterface,
             posterGutterSize = posterGutterSize,
             alwaysAnimateCollectionCards = alwaysAnimateCollectionCards,
-            preferences = preferences.mapValues { (_, value) ->
+            preferences = preferences.mapValues { (key, value) ->
                 HomeCatalogPreference(
                     customTitle = value.customTitle,
                     enabled = value.enabled,
                     heroSourceEnabled = value.heroSourceEnabled,
-                    order = value.order,
+                    order = effectiveOrder[key] ?: value.order,
                 )
             },
         )
@@ -481,7 +524,9 @@ object HomeCatalogSettingsRepository {
                     customTitle = preference?.customTitle.orEmpty(),
                     enabled = preference?.enabled ?: true,
                     heroSourceEnabled = preference?.heroSourceEnabled ?: true,
-                    order = preference?.order ?: 0,
+                    order = effectiveOrder[definition.key] ?: preference?.order ?: 0,
+                    canReorder = !followAddonsOrder,
+                    addonKey = definition.addonKey(),
                 )
             }
 
@@ -494,7 +539,7 @@ object HomeCatalogSettingsRepository {
                 customTitle = preference?.customTitle.orEmpty(),
                 enabled = preference?.enabled ?: true,
                 heroSourceEnabled = false,
-                order = preference?.order ?: 0,
+                order = effectiveOrder[colDef.key] ?: preference?.order ?: 0,
                 isCollection = true,
                 collectionId = colDef.collectionId,
                 isPinnedToTop = colDef.isPinnedToTop,
@@ -511,6 +556,7 @@ object HomeCatalogSettingsRepository {
             appInterface = appInterface,
             posterGutterSize = posterGutterSize,
             alwaysAnimateCollectionCards = alwaysAnimateCollectionCards,
+            followAddonsOrder = followAddonsOrder,
             items = items,
         )
         if (_uiState.value != nextState) _uiState.value = nextState
@@ -526,6 +572,7 @@ object HomeCatalogSettingsRepository {
                 scrollPostersLayoutEnabled = appInterface == AppInterface.ScrollPosters,
                 posterGutterSize = posterGutterSize.key,
                 alwaysAnimateCollectionCards = alwaysAnimateCollectionCards,
+                followAddonsOrder = followAddonsOrder,
                 items = preferences.values.sortedBy { it.order },
             ),
         )
@@ -564,17 +611,20 @@ object HomeCatalogSettingsRepository {
         direction: Int,
     ) {
         ensureLoaded()
-        val orderedKeys = allOrderedKeys().toMutableList()
-        if (orderedKeys.isEmpty()) return
+        val allKeys = effectiveOrderedKeys()
+        if (allKeys.isEmpty()) return
 
-        val currentIndex = orderedKeys.indexOf(key)
-        if (currentIndex == -1) return
+        val orderedKeys = if (followAddonsOrder) {
+            moveCollectionInAddonsOrder(allKeys, key, direction) ?: return
+        } else {
+            val currentIndex = allKeys.indexOf(key)
+            if (currentIndex == -1) return
 
-        val targetIndex = currentIndex + direction
-        if (targetIndex !in orderedKeys.indices) return
+            val targetIndex = currentIndex + direction
+            if (targetIndex !in allKeys.indices) return
 
-        val movingKey = orderedKeys.removeAt(currentIndex)
-        orderedKeys.add(targetIndex, movingKey)
+            allKeys.toMutableList().apply { add(targetIndex, removeAt(currentIndex)) }
+        }
 
         val updatedPreferences = preferences.toMutableMap()
         orderedKeys.forEachIndexed { index, itemKey ->
@@ -667,15 +717,54 @@ object HomeCatalogSettingsRepository {
             .sortedBy { key -> preferences[key]?.order ?: Int.MAX_VALUE }
     }
 
-    private fun enforcePinnedCollectionsAtTop() {
-        val orderedKeys = allOrderedKeys()
-        if (orderedKeys.isEmpty()) return
-
-        val pinnedCollectionKeys = collectionDefinitions
+    private fun pinnedCollectionKeys(): Set<String> =
+        collectionDefinitions
             .asSequence()
             .filter { it.isPinnedToTop }
             .map { it.key }
             .toSet()
+
+    private fun catalogOwnerOf(): (String) -> String? {
+        val owners = definitions.associate { it.key to it.addonKey() }
+        return owners::get
+    }
+
+    private fun effectiveOrderedKeys(): List<String> {
+        val orderedKeys = allOrderedKeys()
+        if (!followAddonsOrder) return orderedKeys
+        val pinnedKeys = pinnedCollectionKeys()
+        return orderedKeys.filter { it in pinnedKeys } + followAddonsOrderKeys(
+            addonKeys = definitions.map { it.key },
+            collectionKeys = collectionDefinitions.map { it.key }.filterNot { it in pinnedKeys },
+            referenceOrderKeys = orderedKeys.filterNot { it in pinnedKeys },
+            ownerOf = catalogOwnerOf(),
+        )
+    }
+
+    private fun effectiveOrderIndex(): Map<String, Int> {
+        if (!followAddonsOrder) return emptyMap()
+        return effectiveOrderedKeys().withIndex().associate { (index, key) -> key to index }
+    }
+
+    private fun moveCollectionInAddonsOrder(
+        orderedKeys: List<String>,
+        key: String,
+        direction: Int,
+    ): List<String>? =
+        moveCollectionAcrossAddonBlock(
+            order = orderedKeys,
+            key = key,
+            direction = direction,
+            collectionKeys = collectionDefinitions.mapTo(mutableSetOf()) { it.key },
+            pinnedKeys = pinnedCollectionKeys(),
+            ownerOf = catalogOwnerOf(),
+        )
+
+    private fun enforcePinnedCollectionsAtTop() {
+        val orderedKeys = allOrderedKeys()
+        if (orderedKeys.isEmpty()) return
+
+        val pinnedCollectionKeys = pinnedCollectionKeys()
         if (pinnedCollectionKeys.isEmpty()) return
 
         val pinnedKeys = orderedKeys.filter { it in pinnedCollectionKeys }
@@ -712,6 +801,8 @@ object HomeCatalogSettingsRepository {
         definitions.mapTo(mutableSetOf()) { it.key }.also { keys ->
             keys.addAll(collectionDefinitions.map { it.key })
         }
+
+    private fun HomeCatalogDefinition.addonKey(): String = serverConnectionId ?: manifestUrl
 
     private fun HomeCatalogDefinition.addonIdForSync(): String {
         val suffix = ":$type:$catalogId"

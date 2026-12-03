@@ -1,7 +1,6 @@
 package com.nuvio.app.features.p2p
 
 import com.nuvio.app.core.build.AppFeaturePolicy
-import com.nuvio.app.isDesktop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,9 +30,9 @@ enum class P2pCacheSize(val bytes: Long) {
     GB_50(50L * 1024L * 1024L * 1024L),
 }
 
-/** Cache sizes this platform's engine can use. The desktop engine has no memory-only store. */
+/** Cache sizes this platform's engine can use (engine 0.1.7+ has a memory-only store on desktop too). */
 internal val availableP2pCacheSizes: List<P2pCacheSize>
-    get() = if (isDesktop) P2pCacheSize.entries - P2pCacheSize.MEMORY_ONLY else P2pCacheSize.entries
+    get() = P2pCacheSize.entries
 
 /** A size this platform cannot use (e.g. memory-only stored or synced on desktop) falls back to the default. */
 internal fun P2pCacheSize.supportedOnThisPlatform(): P2pCacheSize =

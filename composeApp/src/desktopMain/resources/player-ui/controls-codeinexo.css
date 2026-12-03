@@ -1018,6 +1018,15 @@
   background: transparent;
 }
 .player.ui-codeinexo.pip-mode #codeinePipLabel { display: none; }
+/* Same soft icon shadow as the other CodeineXO buttons (PiP and mini player). */
+.player.ui-codeinexo.pip-mode #codeinePipButton svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.50));
+}
+/* PiP pins the skip pill to the top (controls.css); drop the CodeineXO bottom anchor so it does not stretch. */
+.player.ui-codeinexo.pip-mode .skip-prompt {
+  bottom: auto;
+  transform-origin: left top;
+}
 
 @media (max-width: 1024px) {
   .player.ui-codeinexo .codeine-seek-row {
@@ -2196,4 +2205,35 @@
 .shortcut-sheet-overlay.cx-sheet .shortcut-sheet-keys kbd {
   border: 0;
   background: var(--cx-chip-bg);
+}
+
+/* Auto-sync status: inside the subtitle drawer, below the rails (moved there by renderSubtitleSyncStatus). */
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status {
+  position: static;
+  flex: 0 0 auto;
+  margin-top: 10px;
+  padding: 10px 12px;
+  gap: 10px;
+  border-radius: var(--cx-card-radius);
+  background: var(--cx-card-bg);
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status[hidden] {
+  display: none;
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-icon {
+  width: 28px;
+  height: 28px;
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-title {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-label {
+  font-size: 14px;
+  line-height: 20px;
 }

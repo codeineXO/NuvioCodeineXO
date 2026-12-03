@@ -145,6 +145,8 @@ const nextEpisodeMixedBadge = document.getElementById("nextEpisodeMixedBadge");
 const nextEpisodeTitle = document.getElementById("nextEpisodeTitle");
 const nextEpisodeStatus = document.getElementById("nextEpisodeStatus");
 const nextEpisodeAction = document.getElementById("nextEpisodeAction");
+const nextEpisodeExit = document.getElementById("nextEpisodeExit");
+const nextEpisodeExitLabel = document.getElementById("nextEpisodeExitLabel");
 const sourcesButton = document.getElementById("sourcesButton");
 const episodesButton = document.getElementById("episodesButton");
 const chaptersButton = document.getElementById("chaptersButton");
@@ -416,6 +418,10 @@ let state = {
   toastNoSubtitlesLabel: "No subtitles available",
   closeLabel: "Close player",
   lockLabel: "Lock player controls",
+  muteLabel: "Mute",
+  unmuteLabel: "Unmute",
+  showRemainingTimeLabel: "Show remaining time",
+  showElapsedTimeLabel: "Show elapsed time",
   unlockLabel: "Unlock player controls",
   submitIntroLabel: "Submit Intro",
   videoSettingsLabel: "Video settings",
@@ -525,6 +531,7 @@ let state = {
   nextEpisodePlayable: false,
   nextEpisodeIsFiller: false,
   nextEpisodeIsMixed: false,
+  nextEpisodeExitLabel: "",
   showSubmitIntro: false,
   showVideoSettings: false,
   showSources: false,
@@ -709,6 +716,7 @@ let parentalGuideRunId = 0;
 let parentalGuideStartedKey = "";
 let parentalGuideCompletedKey = "";
 let skipPromptKey = "";
+let skipPromptClickedKey = "";
 let skipPromptWasDismissed = false;
 let skipPromptAutoHidden = false;
 let skipPromptAutoHideTimer = 0;
@@ -917,7 +925,7 @@ const syncVolumeControl = () => {
   const volumeFormat = state.volumeLevelLabelFormat || "";
   const label = percent === 0 ? mutedStr : volumeFormat.replace("%s", `${percent}%`).replace("%1$s", `${percent}%`);
   const iconHref = percent === 0 ? "#icon-volume-muted" : "#icon-volume";
-  const btnLabel = percent === 0 ? "Unmute" : "Mute";
+  const btnLabel = percent === 0 ? (state.unmuteLabel || "Unmute") : (state.muteLabel || "Mute");
 
   if (volumeControl && volumeSlider && volumeIcon) {
     volumeControl.style.setProperty("--volume-position", `${sliderPosition}%`);
@@ -2056,7 +2064,7 @@ const speedOptions = [
   { value: 0.25, label: "0.25x" },
   { value: 0.5, label: "0.5x" },
   { value: 0.75, label: "0.75x" },
-  { value: 1.0, label: "1x (Normal)" },
+  { value: 1.0, label: "1x" },
   { value: 1.25, label: "1.25x" },
   { value: 1.5, label: "1.5x" },
   { value: 1.75, label: "1.75x" },
@@ -2921,24 +2929,7 @@ const appendSubtitleOptionRow = option => {
   addonSubtitleList.appendChild(row);
 };
 
-const appendSubtitleOptionsEmptyState = (label, fetch = false) => {
-  if (!fetch) {
-    appendEmptyTrackState(addonSubtitleList, label);
-    return;
-  }
-  const row = document.createElement("button");
-  row.type = "button";
-  row.className = "track-row subtitle-fetch-row";
-  row.addEventListener("click", event => {
-    event.stopPropagation();
-    send("fetchAddonSubtitles", 0);
-  });
-  const labelElement = document.createElement("span");
-  labelElement.className = "track-label";
-  labelElement.textContent = label;
-  row.appendChild(labelElement);
-  addonSubtitleList.appendChild(row);
-};
+const appendSubtitleOptionsEmptyState = label => appendEmptyTrackState(addonSubtitleList, label);
 
 const updateSubtitleRailRows = (list, signature, renderRows, isSelected, keepScroll = true) => {
   if (list.dataset.rowsSignature !== signature) {
@@ -3362,6 +3353,42 @@ const subtitleSecondaryTab = document.getElementById("subtitleSecondaryTab");
 subtitlePrimaryTab.addEventListener("click", () => send("subtitleSlot", 0));
 subtitleSecondaryTab.addEventListener("click", () => send("subtitleSlot", 1));
 
+const subtitleSyncStatusIcons = {
+  synced: "icon-check",
+  not_needed: "icon-sync-status-arrow",
+  in_progress: "icon-sync",
+  no_fit: "icon-sync-status-priority",
+  no_reference: "icon-sync-status-minus",
+  failed: "icon-sync-status-close",
+};
+
+const renderSubtitleSyncStatus = () => {
+  // CodeineXO shows the status inside its subtitle drawer; the official UI keeps it on the modal layer.
+  const syncStatusHost = root.classList.contains("ui-codeinexo")
+    ? subtitleModal.querySelector(".subtitle-rail-panel")
+    : subtitleModal;
+  if (syncStatusHost && subtitleSyncStatus.parentElement !== syncStatusHost) syncStatusHost.appendChild(subtitleSyncStatus);
+  const syncState = state.subtitleSyncState || "";
+  subtitleSyncStatus.hidden = !syncState;
+  subtitleModal.classList.toggle("has-sync-status", Boolean(syncState));
+  subtitleSyncStatus.dataset.state = syncState;
+  subtitleSyncStatus.textContent = "";
+  if (!syncState) return;
+  const icon = document.createElement("span");
+  icon.className = "subtitle-sync-status-icon";
+  icon.innerHTML = `<svg aria-hidden="true"><use href="#${subtitleSyncStatusIcons[syncState] || "icon-sync"}"></use></svg>`;
+  const text = document.createElement("span");
+  text.className = "subtitle-sync-status-text";
+  const title = document.createElement("span");
+  title.className = "subtitle-sync-status-title";
+  title.textContent = state.subtitleSyncStatusTitle || "Auto sync status";
+  const label = document.createElement("span");
+  label.className = "subtitle-sync-status-label";
+  label.textContent = state.subtitleSyncStateLabel || "";
+  text.append(title, label);
+  subtitleSyncStatus.append(icon, text);
+};
+
 const renderSubtitleModal = () => {
   subtitleSlotTabs.hidden = !state.secondarySubtitleSupported;
   subtitlePrimaryTab.textContent = state.primarySubtitleLabel || "Primary";
@@ -3384,9 +3411,7 @@ const renderSubtitleModal = () => {
     subtitleTabCustomizationBtn.textContent = state.subtitleCustomizationTabLabel || "Customization";
   }
   renderSubtitleSelectionRails();
-  subtitleSyncStatus.hidden = !state.subtitleSyncState;
-  subtitleSyncStatus.dataset.state = state.subtitleSyncState || "";
-  subtitleSyncStatus.textContent = state.subtitleSyncStateLabel || "";
+  renderSubtitleSyncStatus();
   lastRenderedModal = "subtitles";
   lastRenderedModalSignature = getSubtitlesModalSignature();
 };
@@ -3548,6 +3573,23 @@ const updateFilterChip = (chip, selected, onSelect, isLoading, hasError) => {
   }
 };
 
+const scrollChildIntoContainer = (container, child, axis = "x", behavior = "instant", blockAlign = "start") => {
+  if (!container || !child) return;
+  if (axis === "x") {
+    const left = Math.max(0, child.offsetLeft - container.offsetLeft);
+    if (behavior === "smooth" && typeof container.scrollTo === "function") {
+      container.scrollTo({ left, behavior: "smooth" });
+    } else {
+      container.scrollLeft = left;
+    }
+    return;
+  }
+  const offset = blockAlign === "center"
+    ? child.offsetTop - container.offsetTop - (container.clientHeight / 2)
+    : child.offsetTop - container.offsetTop;
+  container.scrollTop = Math.max(0, offset);
+};
+
 const appendFilterChip = (container, label, selected, onSelect, isLoading = false, hasError = false) => {
   const chip = document.createElement("button");
   chip.type = "button";
@@ -3558,7 +3600,7 @@ const appendFilterChip = (container, label, selected, onSelect, isLoading = fals
   chip.addEventListener("click", event => {
     event.stopPropagation();
     if (!chip.classList.contains("selected")) {
-      chip.scrollIntoView({ behavior: "smooth", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(container, chip, "x", "smooth");
       chip.nuvioOnSelect?.();
     }
   });
@@ -3918,8 +3960,7 @@ const renderSourceModal = (modalOpened = false) => {
   if (sourceFilterScrollPending) {
     sourceFilterScrollPending = false;
     window.requestAnimationFrame(() => {
-      sourceFilterList.querySelector(".filter-chip.selected")
-        ?.scrollIntoView({ behavior: "instant", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(sourceFilterList, sourceFilterList.querySelector(".filter-chip.selected"), "x");
     });
   }
 
@@ -4116,8 +4157,7 @@ const renderEpisodeList = (modalOpened = false) => {
 
   if (!modalOpened) {
     window.requestAnimationFrame(() => {
-      seasonFilterList.querySelector(".filter-chip.selected")
-        ?.scrollIntoView({ behavior: "instant", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(seasonFilterList, seasonFilterList.querySelector(".filter-chip.selected"), "x");
     });
   }
 
@@ -4139,7 +4179,7 @@ const renderEpisodeList = (modalOpened = false) => {
     window.requestAnimationFrame(() => {
       const selectedEpisode = episodeList.querySelector(".track-row.episode-row.selected");
       if (selectedEpisode) {
-        selectedEpisode.scrollIntoView({ behavior: "instant", container: "nearest", block: "start" });
+        scrollChildIntoContainer(episodeList, selectedEpisode, "y");
       } else {
         episodeList.scrollTop = 0;
       }
@@ -4175,8 +4215,7 @@ const renderEpisodeStreams = (modalOpened = false) => {
 
   if (!modalOpened && currentEpisodeStreamItems?.length === 0) {
     window.requestAnimationFrame(() => {
-      episodeStreamFilterList.querySelector(".filter-chip.selected")
-        ?.scrollIntoView({ behavior: "instant", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(episodeStreamFilterList, episodeStreamFilterList.querySelector(".filter-chip.selected"), "x");
     });
   }
 
@@ -4372,7 +4411,7 @@ const renderChaptersModal = (modalOpened = false) => {
   });
   if (modalOpened && current >= 0) {
     const row = chapterList.children[current];
-    if (row) row.scrollIntoView({ block: "center" });
+    if (row) scrollChildIntoContainer(chapterList, row, "y", "instant", "center");
   }
 };
 
@@ -4701,6 +4740,7 @@ window.nuvioNativeViewportChanged = () => {
 
 window.nuvioNativeResizeEnded = () => {
   window.clearTimeout(nativeViewportTimer);
+  lastPipResizeEndedAt = Date.now();
   pipPointerDown = false;
   clearSuppressNextRootClick();
   root.classList.remove("native-resizing");
@@ -4846,7 +4886,7 @@ const syncSkipPromptPlacement = showSkip => {
   ) || 0);
   let targetLift = 0;
   const isCodeineUi = root.classList.contains("ui-codeinexo");
-  if (!isCodeineUi && showSkip && state.controlsVisible && (title.textContent || episode.textContent)) {
+  if (!isCodeineUi && showSkip && !state.isInPip && state.controlsVisible && (title.textContent || episode.textContent)) {
     const rootTop = root.getBoundingClientRect().top;
     const metadataTop = playbackMetadata.getBoundingClientRect().top - rootTop;
     const promptBottom = skipPrompt.offsetTop + skipPrompt.offsetHeight + currentLift;
@@ -4883,7 +4923,19 @@ const renderNativePlaybackPrompts = () => {
   }
   skipPromptWasDismissed = Boolean(state.skipPromptDismissed);
 
-  const shouldShowSkip = Boolean(state.skipPromptVisible && (!state.skipPromptDismissed || state.controlsVisible));
+  // PiP hides the main window, which pauses the Compose state behind skipPromptVisible/Dismissed:
+  // hide the pill locally once it is clicked or playback leaves its segment.
+  const skipLivePositionMs = Math.max(0, Number(state.positionMs) || 0);
+  const skipStartMs = Number(state.skipPromptStartMs) || 0;
+  const skipEndMs = Number(state.skipPromptEndMs) || 0;
+  if (!state.skipPromptVisible || skipPromptClickedKey !== nextSkipKey || skipLivePositionMs < skipStartMs) {
+    skipPromptClickedKey = "";
+  }
+  const skipHiddenLocally = skipPromptClickedKey !== "" ||
+    (Boolean(state.isInPip) && skipEndMs > 0 && skipLivePositionMs >= skipEndMs);
+
+  const shouldShowSkip = Boolean(state.skipPromptVisible && !skipHiddenLocally &&
+    (!state.skipPromptDismissed || state.controlsVisible));
   const showSkip = Boolean(shouldShowSkip && (!skipPromptAutoHidden || state.controlsVisible));
   const showSkipProgress = Boolean(showSkip && !state.controlsVisible && !skipPromptAutoHidden && !state.skipPromptDismissed);
   const skipPromptDisappeared = !showSkip && skipPrompt.classList.contains("visible");
@@ -4926,6 +4978,8 @@ const renderNativePlaybackPrompts = () => {
   nextEpisodeStatus.textContent = state.nextEpisodeStatus || "";
   nextEpisodeStatus.hidden = !state.nextEpisodeStatus;
   nextEpisodeAction.textContent = state.nextEpisodeActionLabel || "Play";
+  nextEpisodeExitLabel.textContent = state.nextEpisodeExitLabel || "";
+  nextEpisodeExit.hidden = !state.nextEpisodeExitLabel;
   nextEpisodeCard.setAttribute("aria-hidden", showNextEpisode ? "false" : "true");
   nextEpisodeCard.classList.toggle("visible", showNextEpisode);
   nextEpisodeCard.classList.toggle("playable", Boolean(state.nextEpisodePlayable));
@@ -5092,6 +5146,9 @@ const renderChrome = () => {
   root.classList.toggle("ui-codeinexo", isCodeineXo);
   root.classList.toggle("ui-official", !isCodeineXo);
   root.dataset.playerUi = isCodeineXo ? "codeinexo" : "official";
+  const timeLabelAria = timeLabelShowRemaining
+    ? (state.showElapsedTimeLabel || "Show elapsed time")
+    : (state.showRemainingTimeLabel || "Show remaining time");
   root.classList.toggle("pip-mode", Boolean(state.isInPip));
   root.classList.toggle("mini-player", Boolean(state.isInPip && state.isMiniPlayer));
   if ((!state.isInPip || state.isMiniPlayer) && isPipLocked) setPipLocked(false);
@@ -5133,6 +5190,8 @@ const renderChrome = () => {
   setTextContent(audioLabel, state.audioLabel || "Audio");
   setTextContent(sourcesLabel, state.sourcesLabel || "Sources");
   setTextContent(episodesLabel, state.episodesLabel || "Episodes");
+  setAttr(timeLabel, "aria-label", timeLabelAria);
+  setAttr(timeLabel, "data-tooltip", timeLabelAria);
   setActionButtonLabel("resize", state.resizeModeLabel || "Fit");
   setActionButtonLabel("speed", state.playbackSpeedLabel || "1x");
   setActionButtonLabel("subtitles", state.subtitlesLabel || "Subs");
@@ -5914,6 +5973,7 @@ window.addEventListener("blur", () => {
   clearPressedButton();
   syncChromeAutoHideTimer(isOpeningOverlayActive());
   clearSpeedBoostTimers();
+  clearNextEpisodeCardDrag();
   releaseFilterRowPointerCaptures();
   if (isHoldSpeedActive || isSpaceBoosting || isSpeedBoosting) {
     suppressNextRootClick = true;
@@ -6545,13 +6605,36 @@ skipPrompt.addEventListener("click", event => {
   event.stopPropagation();
   markSeek(state.skipPromptEndMs);
   send("skipInterval", 0);
+  skipPromptClickedKey = skipPromptKey;
+  renderNativePlaybackPrompts();
 });
 
-nextEpisodeCard.addEventListener("click", event => {
-  event.stopPropagation();
-  if (state.nextEpisodePlayable) {
-    noteChromeActivity(true);
-    send("playNextEpisode", 0);
+let nextEpisodeCardStartRight =
+  Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
+let nextEpisodeCardStartX = null;
+let nextEpisodeCardPointerId = null;
+let nextEpisodeCardDragging = false;
+
+// Card actions run on pointerup (swipe-to-dismiss); keep its click from reaching the player surface.
+nextEpisodeCard.addEventListener("click", event => event.stopPropagation());
+
+nextEpisodeCard.addEventListener("pointerdown", event => {
+  if (event.button == 0) nextEpisodeCardStartX = event.screenX;
+});
+
+nextEpisodeCard.addEventListener("pointermove", event => {
+  if (nextEpisodeCardStartX) {
+    const dx = event.screenX - nextEpisodeCardStartX;
+    if (dx > 8) {
+      if (!nextEpisodeCardDragging) {
+        nextEpisodeCardDragging = true;
+        nextEpisodeCard.setPointerCapture(event.pointerId);
+        nextEpisodeCardPointerId = event.pointerId;
+      }
+      if (nextEpisodeCard.hasPointerCapture(event.pointerId)) {
+        nextEpisodeCard.style.right = `${Number(nextEpisodeCardStartRight - dx)}px`;
+      }
+    }
   }
 });
 
@@ -7099,6 +7182,51 @@ if (torrentStatsClock) {
     noteChromeActivity(true);
   });
 }
+
+const checkNextEpisodeCardClickType = (event) => {
+  let dismissed = false;
+  if (nextEpisodeCardDragging) {
+    const nextEpisodeCardRight =
+      Number(getComputedStyle(nextEpisodeCard).right.replace(/[^0-9.]/g, ''));
+    if (nextEpisodeCardRight > nextEpisodeCardStartRight) {
+      dismissed = true;
+      send("dismissNextEpisode", 0);
+    }
+  } else if (event && event.button == 0 && state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
+    send("exitStillWatching", 0);
+  } else if (event && event.button == 0 && state.nextEpisodePlayable) {
+    noteChromeActivity(true);
+    send("playNextEpisode", 0);
+  }
+  clearNextEpisodeCardDrag(event, dismissed);
+};
+
+const clearNextEpisodeCardDrag = (event = null, dismissed = false) => {
+  if (event || nextEpisodeCardDragging) {
+    if (nextEpisodeCard.hasPointerCapture(nextEpisodeCardPointerId)) {
+      nextEpisodeCard.releasePointerCapture(nextEpisodeCardPointerId);
+    }
+    nextEpisodeCardStartRight =
+      Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
+    if (dismissed) {
+      nextEpisodeCard.classList.toggle("dismissed", true);
+      window.setTimeout(resetDismissedNextEpisodeCard, 320);
+    } else {
+      nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
+    }
+    nextEpisodeCardStartX = null;
+    nextEpisodeCardPointerId = null;
+    nextEpisodeCardDragging = false;
+  }
+};
+
+const resetDismissedNextEpisodeCard = () => {
+  nextEpisodeCard.classList.toggle("dismissed", false);
+  nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
+};
+
+nextEpisodeCard.addEventListener("pointerup", checkNextEpisodeCardClickType);
+nextEpisodeCard.addEventListener("pointercancel", checkNextEpisodeCardClickType);
 
 seek.addEventListener("input", () => {
   noteChromeActivity();
@@ -7849,6 +7977,8 @@ let isSpeedBoosting = false;
 let speedBoostHoldTimer = null;
 let isHoldSpeedActive = false;
 let suppressNextRootClick = false;
+// Releasing the mouse after a PiP/mini resize still fires a click on the player surface (play/pause).
+let lastPipResizeEndedAt = 0;
 let suppressClickTimer = null;
 
 const setSuppressNextRootClick = () => {
@@ -8070,6 +8200,13 @@ window.addEventListener("blur", () => {
 root.addEventListener("click", event => {
   if (event.button !== 0) return;
   if (isPipLocked) return;
+  if (isPipResizing || Date.now() - lastPipResizeEndedAt < 350) {
+    clearSuppressNextRootClick();
+    window.clearTimeout(tapTimer);
+    event.stopPropagation();
+    event.preventDefault();
+    return;
+  }
   if (suppressNextRootClick) {
     clearSuppressNextRootClick();
     window.clearTimeout(tapTimer);
@@ -8178,6 +8315,7 @@ root.addEventListener("pointermove", event => {
 const stopPipResizing = event => {
   if (!isPipResizing) return;
   isPipResizing = false;
+  lastPipResizeEndedAt = Date.now();
   pipResizeDir = null;
   root.style.cursor = "";
   if (root.releasePointerCapture && event && event.pointerId !== undefined) {

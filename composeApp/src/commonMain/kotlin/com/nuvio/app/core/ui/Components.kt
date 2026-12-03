@@ -96,6 +96,7 @@ fun NuvioScreen(
     listState: LazyListState = rememberLazyListState(),
     backgroundColor: Color = MaterialTheme.nuvio.colors.background,
     sidebarContentInset: Dp = 0.dp,
+    onReorder: ((fromKey: Any, toKey: Any) -> Boolean)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -119,18 +120,28 @@ fun NuvioScreen(
             Box(Modifier.matchParentSize().navigationGlassSource(zIndex = -1f).background(backgroundColor))
         }
         CompositionLocalProvider(LocalScreenHeaderInset provides true) {
-            NuvioLazyColumn(
-                state = listState,
-                modifier = Modifier.remoteNavigationViewport(listState).remoteNavigationGroup().fillMaxSize().navigationGlassSource(zIndex = 1f),
-                contentPadding = PaddingValues(
-                    start = sidebarContentInset + pagePadding,
-                    top = topPadding ?: if (isDesktop) 0.dp else tokens.spacing.screenTop + statusBarTop + nuvioPlatformExtraTopPadding,
-                    end = pagePadding,
-                    bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),
-                ).withVerticalBar(),
-                verticalArrangement = verticalArrangement,
-                content = content,
-            )
+            ProvideNuvioReorderableList(
+                listState = listState,
+                onMove = onReorder,
+                itemSpacing = verticalArrangement.spacing,
+                scrollThresholdPadding = PaddingValues(
+                    top = statusBarTop + nuvioPlatformExtraTopPadding + NuvioTokens.Space.s64,
+                    bottom = nuvioSafeBottomPadding(0.dp),
+                ),
+            ) {
+                NuvioLazyColumn(
+                    state = listState,
+                    modifier = Modifier.remoteNavigationViewport(listState).remoteNavigationGroup().fillMaxSize().navigationGlassSource(zIndex = 1f),
+                    contentPadding = PaddingValues(
+                        start = sidebarContentInset + pagePadding,
+                        top = topPadding ?: if (isDesktop) 0.dp else tokens.spacing.screenTop + statusBarTop + nuvioPlatformExtraTopPadding,
+                        end = pagePadding,
+                        bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),
+                    ).withVerticalBar(),
+                    verticalArrangement = verticalArrangement,
+                    content = content,
+                )
+            }
         }
         NuvioDesktopVerticalScrollbar(
             state = listState,
