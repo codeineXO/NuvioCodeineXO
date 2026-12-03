@@ -2913,6 +2913,8 @@ internal fun PlayerControlsState.toControlsJson(
         append(',')
         appendJsonField("seekPreviewSizePercent", seekPreviewSizePercent)
         append(',')
+        appendJsonField("seekPreviewSource", seekPreviewSource)
+        append(',')
         appendJsonField("seekPreviewVttUrl", seekPreviewVttUrl)
         append(',')
         appendJsonField("seekrImdbId", seekrImdbId)

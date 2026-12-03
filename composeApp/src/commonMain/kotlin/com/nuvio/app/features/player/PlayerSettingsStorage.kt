@@ -252,6 +252,8 @@ internal expect object PlayerSettingsStorage {
     fun saveSeekPreviewThumbnailCount(value: Int)
     fun loadSeekPreviewSizePercent(): Int?
     fun saveSeekPreviewSizePercent(value: Int)
+    fun loadSeekPreviewSource(): String?
+    fun saveSeekPreviewSource(value: String)
 
     fun loadSeekrApiKey(): String?
     fun saveSeekrApiKey(apiKey: String)

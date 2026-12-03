@@ -533,9 +533,10 @@ let state = {
   seekPreviewEnabled: false,
   seekPreviewWhileDragging: true,
   seekPreviewWhileHovering: true,
-  seekPreviewWhileKeyboardSeeking: true,
+  seekPreviewWhileKeyboardSeeking: false,
   seekPreviewThumbnailCount: 5,
   seekPreviewSizePercent: 100,
+  seekPreviewSource: "thumbfast",
   seekPreviewVttUrl: "",
   seekrImdbId: "",
   seekrTmdbId: 0,
@@ -6841,7 +6842,12 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
     return;
   }
 
-  const centerIdx = seekPreviewTriggerEnabled(trigger) ? findSeekrCueIndex(seekrCues, positionMs) : -1;
+  const thumbfast = state.seekPreviewSource === "thumbfast";
+  const triggerEnabled = seekPreviewTriggerEnabled(trigger);
+  if (thumbfast && triggerEnabled) requestThumbfastFrame(positionMs);
+  const frame = thumbfast && triggerEnabled ? currentThumbfastFrame() : null;
+  const centerIdx = thumbfast ? (frame ? 0 : -1)
+    : triggerEnabled ? findSeekrCueIndex(seekrCues, positionMs) : -1;
   const hasPreview = centerIdx >= 0;
   setVisible(seekFilmstripCarousel, hasPreview);
   if (!hasPreview) {
@@ -6852,12 +6858,14 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
   seekHoverClientX = clientX;
   seekHoverContentKey = seekHoverSourceKey();
 
-  preloadSeekrSheetsAround(centerIdx);
-  const centerCue = seekrCues[centerIdx];
-  const tileWidth = (centerCue && centerCue.w) || 144;
-  const tileHeight = (centerCue && centerCue.h) || 81;
+  if (!thumbfast) preloadSeekrSheetsAround(centerIdx);
+  const centerCue = thumbfast ? null : seekrCues[centerIdx];
+  const tileWidth = thumbfast ? THUMBFAST_TILE_WIDTH : (centerCue && centerCue.w) || 144;
+  const tileHeight = thumbfast ? Math.round(THUMBFAST_TILE_WIDTH * frame.h / frame.w)
+    : (centerCue && centerCue.h) || 81;
 
-  const count = seekPreviewCount(state.seekPreviewThumbnailCount);
+  // Thumbfast decodes one frame per hovered time, so it always shows a single tile.
+  const count = thumbfast ? 1 : seekPreviewCount(state.seekPreviewThumbnailCount);
   const sideFrames = (count - 1) / 2;
   const timelineRect = seek.getBoundingClientRect();
   const rootRect = root.getBoundingClientRect();
@@ -6874,7 +6882,8 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
     const tileEl = previewTiles[index];
     const offset = index - 2;
     const selected = Math.abs(offset) <= sideFrames;
-    const cue = hasPreview && selected ? seekrCues[centerIdx + offset] : null;
+    const cue = !hasPreview || !selected ? null
+      : thumbfast ? { sheetUrl: frame.url, x: 0, y: 0 } : seekrCues[centerIdx + offset];
     tileEl.style.display = selected ? "block" : "none";
     tileEl.style.visibility = cue ? "visible" : "hidden";
     tileEl.style.width = tileWidth + "px";
@@ -6883,6 +6892,7 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
     if (cue) {
       tileEl.style.backgroundImage = 'url("' + cue.sheetUrl + '")';
       tileEl.style.backgroundPosition = '-' + cue.x + 'px -' + cue.y + 'px';
+      tileEl.style.backgroundSize = thumbfast ? "100% 100%" : "";
     }
   }
   const parentRect = codeineSeekPreview.offsetParent
@@ -6898,6 +6908,37 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
 
   codeineSeekPreview.classList.add("visible");
 }
+
+// Thumbfast: the bridge decodes the hovered time on a second mpv instance and calls window.thumbfastFrame.
+// Only the newest request matters; the last frame stays up until the next one lands, as in thumbfast.
+const THUMBFAST_TILE_WIDTH = 224;
+let thumbfastFrameData = null;
+let thumbfastRequestedMs = null;
+let thumbfastRequestKey = "";
+
+function requestThumbfastFrame(positionMs) {
+  const key = seekHoverSourceKey();
+  if (key !== thumbfastRequestKey) {
+    thumbfastRequestKey = key;
+    thumbfastFrameData = null;
+    thumbfastRequestedMs = null;
+  }
+  // Whole seconds: keyframe seeks land on the same frame for nearby times anyway.
+  const ms = Math.max(0, Math.round(positionMs / 1000) * 1000);
+  if (ms === thumbfastRequestedMs) return;
+  thumbfastRequestedMs = ms;
+  send("thumbfastRequest", ms);
+}
+
+function currentThumbfastFrame() {
+  return thumbfastFrameData && thumbfastFrameData.key === seekHoverSourceKey() ? thumbfastFrameData : null;
+}
+
+window.thumbfastFrame = (_positionMs, url, width, height) => {
+  if (!url || !(width > 0) || !(height > 0)) return;
+  thumbfastFrameData = { url, w: width, h: height, key: thumbfastRequestKey };
+  if (state.seekPreviewSource === "thumbfast" && activeSeekPreview()) refreshSeekHover();
+};
 
 function hideSeekrPreview() {
   seekHoverPositionMs = null;

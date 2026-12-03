@@ -2793,7 +2793,7 @@
     <string name="settings_surface_style_frosted_glass">Frosted Glass</string>
     <string name="settings_appearance_frosted_glass">Frosted glass</string>
     <string name="settings_appearance_frosted_glass_description">Use translucent, blurred backgrounds for navigation and panels.</string>
-    <string name="settings_seek_preview_section">SEEK PREVIEWS (SEEKR.TV)</string>
+    <string name="settings_seek_preview_section">SEEK PREVIEWS</string>
     <string name="settings_seek_preview_dragging">Show seek preview while dragging</string>
     <string name="settings_seek_preview_hovering">Show seek preview while hovering</string>
     <string name="settings_seek_preview_keyboard">Show seek preview while seeking with keyboard</string>

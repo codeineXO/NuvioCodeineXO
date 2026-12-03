@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.SeekPreviewSizePercents
+import com.nuvio.app.features.player.SeekPreviewSource
+import com.nuvio.app.isWindows
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -16,6 +18,9 @@ internal fun SeekPreviewSettingsSection(settings: PlayerSettingsUiState, isTable
     var showKeyDialog by rememberSaveable { mutableStateOf(false) }
     var showCountDialog by rememberSaveable { mutableStateOf(false) }
     var showSizeDialog by rememberSaveable { mutableStateOf(false) }
+    var showSourceDialog by rememberSaveable { mutableStateOf(false) }
+    // Thumbfast decodes through the Windows player bridge; other platforms always use Seekr.
+    val source = if (isWindows) settings.seekPreviewSource else SeekPreviewSource.SEEKR
     SettingsSection(
         title = stringResource(Res.string.settings_seek_preview_section),
         isTablet = isTablet,
@@ -29,15 +34,26 @@ internal fun SeekPreviewSettingsSection(settings: PlayerSettingsUiState, isTable
                 onCheckedChange = PlayerSettingsRepository::setSeekPreviewEnabled,
             )
             if (settings.seekPreviewEnabled) {
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_seekr_api_key),
-                    description = if (settings.seekrApiKey.isBlank()) {
-                        stringResource(Res.string.settings_playback_seekr_key_not_set)
-                    } else "••••••••",
-                    isTablet = isTablet,
-                    onClick = { showKeyDialog = true },
-                )
+                if (isWindows) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.xo_seek_preview_source),
+                        description = seekPreviewSourceLabel(source),
+                        isTablet = isTablet,
+                        onClick = { showSourceDialog = true },
+                    )
+                }
+                if (source == SeekPreviewSource.SEEKR) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.settings_playback_seekr_api_key),
+                        description = if (settings.seekrApiKey.isBlank()) {
+                            stringResource(Res.string.settings_playback_seekr_key_not_set)
+                        } else "••••••••",
+                        isTablet = isTablet,
+                        onClick = { showKeyDialog = true },
+                    )
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_seek_preview_dragging),
@@ -62,13 +78,16 @@ internal fun SeekPreviewSettingsSection(settings: PlayerSettingsUiState, isTable
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setSeekPreviewWhileKeyboardSeeking,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_seek_preview_count),
-                    description = settings.seekPreviewThumbnailCount.toString(),
-                    isTablet = isTablet,
-                    onClick = { showCountDialog = true },
-                )
+                // Thumbfast decodes one frame per hover, so it always shows a single thumbnail.
+                if (source == SeekPreviewSource.SEEKR) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.settings_seek_preview_count),
+                        description = settings.seekPreviewThumbnailCount.toString(),
+                        isTablet = isTablet,
+                        onClick = { showCountDialog = true },
+                    )
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_seek_preview_size),
@@ -102,6 +121,20 @@ internal fun SeekPreviewSettingsSection(settings: PlayerSettingsUiState, isTable
             onDismiss = { showCountDialog = false },
         )
     }
+    if (showSourceDialog && settings.seekPreviewEnabled && isWindows) {
+        IosEnumSelectionDialog(
+            title = stringResource(Res.string.xo_seek_preview_source),
+            options = SeekPreviewSource.entries,
+            selected = source,
+            label = { seekPreviewSourceLabel(it) },
+            description = { seekPreviewSourceDescription(it) },
+            onSelect = {
+                PlayerSettingsRepository.setSeekPreviewSource(it)
+                showSourceDialog = false
+            },
+            onDismiss = { showSourceDialog = false },
+        )
+    }
     if (showSizeDialog && settings.seekPreviewEnabled) {
         IosEnumSelectionDialog(
             title = stringResource(Res.string.settings_seek_preview_size),
@@ -115,6 +148,18 @@ internal fun SeekPreviewSettingsSection(settings: PlayerSettingsUiState, isTable
             onDismiss = { showSizeDialog = false },
         )
     }
+}
+
+@Composable
+private fun seekPreviewSourceLabel(source: SeekPreviewSource): String = when (source) {
+    SeekPreviewSource.SEEKR -> stringResource(Res.string.xo_seek_preview_source_seekr)
+    SeekPreviewSource.THUMBFAST -> stringResource(Res.string.xo_seek_preview_source_thumbfast)
+}
+
+@Composable
+internal fun seekPreviewSourceDescription(source: SeekPreviewSource): String = when (source) {
+    SeekPreviewSource.SEEKR -> stringResource(Res.string.xo_seek_preview_source_seekr_description)
+    SeekPreviewSource.THUMBFAST -> stringResource(Res.string.xo_seek_preview_source_thumbfast_description)
 }
 
 @Composable

@@ -9,6 +9,9 @@
 #include <shlobj.h>
 #include <wrl.h>
 #include <WebView2.h>
+#include <wincodec.h>
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "uuid.lib")
 #include <jni.h>
 
 #include <algorithm>
@@ -53,9 +56,14 @@ typedef enum mpv_format {
     MPV_FORMAT_NODE = 6,
     MPV_FORMAT_NODE_ARRAY = 7,
     MPV_FORMAT_NODE_MAP = 8,
+    MPV_FORMAT_BYTE_ARRAY = 9,
 } mpv_format;
 
 typedef struct mpv_node_list mpv_node_list;
+typedef struct mpv_byte_array {
+    void *data;
+    size_t size;
+} mpv_byte_array;
 typedef struct mpv_node {
     union {
         char *string;
@@ -63,6 +71,7 @@ typedef struct mpv_node {
         int64_t int64;
         double double_;
         mpv_node_list *list;
+        mpv_byte_array *ba;
     } u;
     mpv_format format;
 } mpv_node;
@@ -1111,6 +1120,430 @@ void stopWebView2Warmup() {
     }
 }
 
+// Thumbfast-style seek previews (after po5/thumbfast): a second, headless libmpv instance opens the
+// playing stream paused, with a tiny demuxer cache and no audio or subtitles, keyframe-seeks to each
+// hovered time and hands back one small frame. Nothing is generated ahead of time, and the instance
+// only starts on the first hover. Only the newest hovered time is kept, so fast scrubbing never queues.
+class SeekThumbnailer : public std::enable_shared_from_this<SeekThumbnailer> {
+public:
+    struct Source {
+        std::string url;
+        std::string loadOptions;   // Per-file loadfile options (HLS), comma-joined.
+        std::string headerFields;  // Escaped http-header-fields value, as the main player sets it.
+        bool setUserAgent = false;
+        bool hdr = false;          // The main player reports PQ or HLG; the instance also checks for itself.
+    };
+    using FrameCallback = std::function<void(long long positionMs, const std::string &jpegBase64, int width, int height)>;
+
+    // Wide enough for the Large tile (280 layout px) on a 150% display without upscaling.
+    static constexpr int kThumbWidth = 480;
+    // Unloads the stream (closing its connection and decoder) after this long without a hover.
+    static constexpr auto kIdleUnload = std::chrono::seconds(30);
+    // A source that failed to open is tried again on a hover after this long.
+    static constexpr auto kRetryAfterFailure = std::chrono::seconds(10);
+
+    explicit SeekThumbnailer(FrameCallback onFrame) : onFrame(std::move(onFrame)) {}
+
+    void request(const Source &source, long long positionMs) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (stopped) return;
+            target = source;
+            targetMs = std::max(0LL, positionMs);
+            ++requestSerial;
+            if (!worker.joinable()) {
+                auto self = shared_from_this();
+                worker = std::thread([self]() { self->run(); });
+            }
+        }
+        wake();
+    }
+
+    // Bounded like the player's own shutdown: a decoder stuck on a dead connection is detached, and
+    // the thread keeps this object alive through its own reference until it returns.
+    void stop() {
+        std::thread thread;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (stopped) return;
+            stopped = true;
+            thread = std::move(worker);
+        }
+        wake();
+        if (!thread.joinable()) return;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kShutdownJoinTimeoutMs);
+        while (!workerDone.load() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        if (workerDone.load()) thread.join();
+        else thread.detach();
+    }
+
+private:
+    FrameCallback onFrame;
+    std::mutex mutex;
+    bool stopped = false;
+    Source target;
+    long long targetMs = -1;
+    unsigned long long requestSerial = 0;
+    std::thread worker;
+    std::atomic_bool workerDone = false;
+    std::mutex handleMutex;
+    mpv_handle *handle = nullptr;
+
+    void wake() {
+        std::lock_guard<std::mutex> lock(handleMutex);
+        if (handle && mpvApi().wakeup) mpvApi().wakeup(handle);
+    }
+
+    bool isStopped() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return stopped;
+    }
+
+    static void setOption(MpvApi &api, mpv_handle *h, const char *name, const char *value) {
+        api.setOptionString(h, name, value);
+    }
+
+    void run() {
+        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        try {
+            runLoop();
+        } catch (...) {
+        }
+        if (SUCCEEDED(comResult)) CoUninitialize();
+        workerDone.store(true);
+    }
+
+    void runLoop() {
+        MpvApi &api = mpvApi();
+        mpv_handle *h = api.create();
+        if (!h) return;
+        // Same option set thumbfast passes to its mpv subprocess, minus the encoder: frames are read
+        // back with screenshot-raw instead of being written to a temp file.
+        setOption(api, h, "config", "no");
+        setOption(api, h, "load-scripts", "no");
+        setOption(api, h, "osc", "no");
+        setOption(api, h, "ytdl", "no");
+        setOption(api, h, "terminal", "no");
+        setOption(api, h, "msg-level", "all=no");
+        setOption(api, h, "idle", "yes");
+        setOption(api, h, "pause", "yes");
+        setOption(api, h, "keep-open", "always");
+        setOption(api, h, "vo", "null");
+        setOption(api, h, "ao", "null");
+        setOption(api, h, "audio", "no");
+        setOption(api, h, "sub", "no");
+        setOption(api, h, "hr-seek", "no");
+        setOption(api, h, "hwdec", "no");
+        setOption(api, h, "vd-lavc-skiploopfilter", "all");
+        setOption(api, h, "vd-lavc-fast", "yes");
+        // Auto threads: an exact seek decodes every frame since the last keyframe, and 2 threads made that
+        // ~2.3x slower on 4K HEVC. The decoder only runs while a hover is being answered.
+        setOption(api, h, "vd-lavc-threads", "0");
+        setOption(api, h, "sws-scaler", "fast-bilinear");
+        setOption(api, h, "cache", "no");
+        setOption(api, h, "demuxer-readahead-secs", "0");
+        setOption(api, h, "demuxer-max-bytes", "1MiB");
+        setOption(api, h, "demuxer-max-back-bytes", "0");
+        setOption(api, h, "force-seekable", "yes");
+        setOption(api, h, "network-timeout", "15");
+        setOption(api, h, "stream-lavf-o",
+            "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4");
+        setOption(api, h, "media-controls", "no");
+        if (api.initialize(h) < 0) {
+            api.terminateDestroy(h);
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(handleMutex);
+            handle = h;
+        }
+
+        std::string loadedUrl;
+        std::string failedUrl;
+        auto failedAt = std::chrono::steady_clock::now();
+        unsigned long long failedSerial = 0;
+        unsigned long long idleSerial = 0;
+        unsigned long long seenSerial = 0;
+        auto lastActivity = std::chrono::steady_clock::now();
+        bool loaded = false;
+        bool toneMapped = false;
+        bool hdrChecked = false;
+        bool skipNextFrame = false;
+        bool seeking = false;
+        // Two stages, as in thumbfast: a keyframe seek answers fast, then an exact seek replaces it unless the
+        // cursor has moved on. Sources with sparse keyframes would otherwise show a frame from seconds earlier.
+        bool exactSeek = false;
+        bool exactDone = false;
+        long long lastMs = -1;
+        auto seekStarted = std::chrono::steady_clock::now();
+        const auto issueSeek = [&](long long ms, bool exact) {
+            const std::string seconds = std::to_string((double)ms / 1000.0);
+            const char *seekCommand[] = {"seek", seconds.c_str(), exact ? "absolute+exact" : "absolute+keyframes", nullptr};
+            if (api.command(h, seekCommand) < 0) return;
+            seeking = true;
+            exactSeek = exact;
+            exactDone = false;
+            lastMs = ms;
+            seekStarted = std::chrono::steady_clock::now();
+        };
+
+        while (!isStopped()) {
+            mpv_event *event = api.waitEvent(h, 0.5);
+            if (event && event->event_id == MPV_EVENT_SHUTDOWN) break;
+            if (event && event->event_id == MPV_EVENT_FILE_LOADED) {
+                loaded = true;
+            } else if (event && event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
+                // HDR is also detected here: the main player may not know it yet when the first hover opens
+                // the stream. video-params are the decoder's, so tone mapping does not change them.
+                // Checked once per open: changing vf reconfigures again, and a missing zimg must not loop.
+                if (!hdrChecked) {
+                    hdrChecked = true;
+                    if (!toneMapped && isHdr(api, h)) {
+                        toneMapped = setFilter(api, h, true);
+                        // The frame now in flight was filtered without tone mapping; the exact seek replaces it.
+                        skipNextFrame = toneMapped;
+                    }
+                }
+            } else if (event && event->event_id == MPV_EVENT_PLAYBACK_RESTART) {
+                if (seeking) {
+                    seeking = false;
+                    if (skipNextFrame) {
+                        skipNextFrame = false;
+                        exactDone = false;
+                    } else {
+                        deliverFrame(api, h, lastMs);
+                        exactDone = exactSeek;
+                    }
+                }
+            } else if (event && event->event_id == MPV_EVENT_END_FILE && event->data) {
+                auto *endFile = static_cast<mpv_event_end_file *>(event->data);
+                if (endFile->reason == MPV_END_FILE_REASON_ERROR && !loadedUrl.empty()) {
+                    // Retried on a later hover once kRetryAfterFailure has passed, not in a loop.
+                    failedUrl = loadedUrl;
+                    failedAt = std::chrono::steady_clock::now();
+                    failedSerial = seenSerial;
+                    loadedUrl.clear();
+                    loaded = false;
+                    seeking = false;
+                }
+            }
+
+            Source source;
+            long long wantedMs = -1;
+            unsigned long long serial = 0;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                source = target;
+                wantedMs = targetMs;
+                serial = requestSerial;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (serial != seenSerial) {
+                seenSerial = serial;
+                lastActivity = now;
+            }
+            if (wantedMs < 0 || source.url.empty()) continue;
+
+            if (!loadedUrl.empty() && !seeking && now - lastActivity > kIdleUnload) {
+                // Idle: drop the stream's connection and decoder; the next hover reopens it.
+                const char *stopCommand[] = {"stop", nullptr};
+                api.command(h, stopCommand);
+                loadedUrl.clear();
+                loaded = false;
+                idleSerial = seenSerial;
+                continue;
+            }
+
+            if (source.url != loadedUrl) {
+                if (seenSerial == idleSerial) continue;
+                if (source.url == failedUrl &&
+                    (seenSerial == failedSerial || now - failedAt < kRetryAfterFailure)) continue;
+                toneMapped = openSource(api, h, source, wantedMs);
+                hdrChecked = false;
+                skipNextFrame = false;
+                loadedUrl = source.url;
+                loaded = false;
+                seeking = true;
+                exactSeek = false;
+                exactDone = false;
+                lastMs = wantedMs;
+                seekStarted = now;
+                continue;
+            }
+            // A new hover supersedes a slow exact seek at once; mpv drops the older seek.
+            if (seeking && exactSeek && loaded && wantedMs != lastMs) {
+                issueSeek(wantedMs, false);
+                continue;
+            }
+            if (seeking) {
+                // A seek that never lands (dead range request) must not block later hovers forever.
+                if (now - seekStarted > std::chrono::seconds(15)) {
+                    seeking = false;
+                    exactDone = true;  // Do not retry a refinement that timed out; the next hover starts over.
+                }
+                continue;
+            }
+            if (!loaded) continue;
+            if (wantedMs != lastMs) {
+                issueSeek(wantedMs, false);
+            } else if (!exactDone) {
+                // No rest delay: a hover that moves on supersedes this exact seek at once (above).
+                issueSeek(wantedMs, true);
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(handleMutex);
+            handle = nullptr;
+        }
+        api.terminateDestroy(h);
+    }
+
+    static bool isHdr(MpvApi &api, mpv_handle *h) {
+        char *gamma = nullptr;
+        if (api.getProperty(h, "video-params/gamma", MPV_FORMAT_STRING, &gamma) < 0 || !gamma) return false;
+        const std::string value = gamma;
+        api.freeValue(gamma);
+        return value == "pq" || value == "hlg";
+    }
+
+    // Returns whether tone mapping is in place. Scaling comes first so the float conversion runs on a
+    // thumbnail, not a 4K frame.
+    static bool setFilter(MpvApi &api, mpv_handle *h, bool hdr) {
+        const std::string scale = "scale=w=" + std::to_string(kThumbWidth) + ":h=-2";
+        if (hdr) {
+            const std::string toneMapped = scale +
+                ",zscale=transfer=linear:npl=100,format=gbrpf32le,zscale=primaries=bt709,"
+                "tonemap=tonemap=hable:desat=0,zscale=transfer=bt709:matrix=bt709:range=tv,format=yuv420p";
+            // Fails up front when this libmpv's FFmpeg lacks zimg; plain scaling stays in place then.
+            if (api.setPropertyString(h, "vf", toneMapped.c_str()) >= 0) return true;
+        }
+        api.setPropertyString(h, "vf", scale.c_str());
+        return false;
+    }
+
+    // Returns whether tone mapping is in place.
+    static bool openSource(MpvApi &api, mpv_handle *h, const Source &source, long long startMs) {
+        api.setPropertyString(h, "http-header-fields", source.headerFields.c_str());
+        if (source.setUserAgent) {
+            api.setPropertyString(h, "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+        }
+        const bool toneMapped = setFilter(api, h, source.hdr);
+
+        char start[64];
+        std::snprintf(start, sizeof(start), "start=%.3f", (double)startMs / 1000.0);
+        std::string options = start;
+        if (!source.loadOptions.empty()) options += "," + source.loadOptions;
+        const char *loadCommand[] = {"loadfile", source.url.c_str(), "replace", "-1", options.c_str(), nullptr};
+        api.command(h, loadCommand);
+        return toneMapped;
+    }
+
+    void deliverFrame(MpvApi &api, mpv_handle *h, long long positionMs) {
+        mpv_node args[2]{};
+        args[0].format = MPV_FORMAT_STRING;
+        args[0].u.string = const_cast<char *>("screenshot-raw");
+        args[1].format = MPV_FORMAT_STRING;
+        args[1].u.string = const_cast<char *>("video");
+        mpv_node_list list{2, args, nullptr};
+        mpv_node command{};
+        command.format = MPV_FORMAT_NODE_ARRAY;
+        command.u.list = &list;
+        mpv_node result{};
+        if (api.commandNode(h, &command, &result) < 0) return;
+
+        int64_t width = 0, height = 0, stride = 0;
+        std::string format;
+        mpv_byte_array *pixels = nullptr;
+        if (result.format == MPV_FORMAT_NODE_MAP && result.u.list) {
+            for (int i = 0; i < result.u.list->num; ++i) {
+                const mpv_node &value = result.u.list->values[i];
+                const std::string key = result.u.list->keys[i];
+                if (key == "w" && value.format == MPV_FORMAT_INT64) width = value.u.int64;
+                else if (key == "h" && value.format == MPV_FORMAT_INT64) height = value.u.int64;
+                else if (key == "stride" && value.format == MPV_FORMAT_INT64) stride = value.u.int64;
+                else if (key == "format" && value.format == MPV_FORMAT_STRING && value.u.string) format = value.u.string;
+                else if (key == "data" && value.format == MPV_FORMAT_BYTE_ARRAY) pixels = value.u.ba;
+            }
+        }
+        std::string jpeg;
+        // screenshot-raw defaults to bgr0, which WIC reads as 32bppBGR.
+        if (format == "bgr0" && pixels && pixels->data && width > 0 && height > 0 && stride >= width * 4 &&
+            pixels->size >= (size_t)(stride * height)) {
+            jpeg = encodeJpeg(static_cast<const BYTE *>(pixels->data), (UINT)width, (UINT)height, (UINT)stride);
+        }
+        api.freeNodeContents(&result);
+        if (!jpeg.empty() && !isStopped()) onFrame(positionMs, base64(jpeg), (int)width, (int)height);
+    }
+
+    static std::string encodeJpeg(const BYTE *pixels, UINT width, UINT height, UINT stride) {
+        ComPtr<IWICImagingFactory> factory;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))) return {};
+        ComPtr<IStream> stream;
+        if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream))) return {};
+        ComPtr<IWICBitmapEncoder> encoder;
+        if (FAILED(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder))) return {};
+        if (FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache))) return {};
+        ComPtr<IWICBitmapFrameEncode> frame;
+        ComPtr<IPropertyBag2> properties;
+        if (FAILED(encoder->CreateNewFrame(&frame, &properties))) return {};
+        if (properties) {
+            PROPBAG2 option{};
+            option.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+            VARIANT quality;
+            std::memset(&quality, 0, sizeof(quality));
+            quality.vt = VT_R4;
+            quality.fltVal = 0.85f;
+            properties->Write(1, &option, &quality);
+        }
+        if (FAILED(frame->Initialize(properties.Get())) || FAILED(frame->SetSize(width, height))) return {};
+        WICPixelFormatGUID pixelFormat = GUID_WICPixelFormat24bppBGR;
+        if (FAILED(frame->SetPixelFormat(&pixelFormat))) return {};
+        ComPtr<IWICBitmap> bitmap;
+        if (FAILED(factory->CreateBitmapFromMemory(width, height, GUID_WICPixelFormat32bppBGR, stride, stride * height,
+                const_cast<BYTE *>(pixels), &bitmap))) return {};
+        // WriteSource converts 32bppBGR to the encoder's 24bppBGR.
+        if (FAILED(frame->WriteSource(bitmap.Get(), nullptr)) || FAILED(frame->Commit()) || FAILED(encoder->Commit())) return {};
+
+        LARGE_INTEGER zero{};
+        ULARGE_INTEGER size{};
+        if (FAILED(stream->Seek(zero, STREAM_SEEK_CUR, &size))) return {};
+        HGLOBAL memory = nullptr;
+        if (FAILED(GetHGlobalFromStream(stream.Get(), &memory)) || !memory) return {};
+        const void *bytes = GlobalLock(memory);
+        if (!bytes) return {};
+        std::string result(static_cast<const char *>(bytes), (size_t)size.QuadPart);
+        GlobalUnlock(memory);
+        return result;
+    }
+
+    static std::string base64(const std::string &bytes) {
+        static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::string out;
+        out.reserve((bytes.size() + 2) / 3 * 4);
+        size_t i = 0;
+        for (; i + 2 < bytes.size(); i += 3) {
+            const uint32_t n = ((uint8_t)bytes[i] << 16) | ((uint8_t)bytes[i + 1] << 8) | (uint8_t)bytes[i + 2];
+            out.push_back(table[(n >> 18) & 63]);
+            out.push_back(table[(n >> 12) & 63]);
+            out.push_back(table[(n >> 6) & 63]);
+            out.push_back(table[n & 63]);
+        }
+        if (i < bytes.size()) {
+            uint32_t n = (uint8_t)bytes[i] << 16;
+            if (i + 1 < bytes.size()) n |= (uint8_t)bytes[i + 1] << 8;
+            out.push_back(table[(n >> 18) & 63]);
+            out.push_back(table[(n >> 12) & 63]);
+            out.push_back(i + 1 < bytes.size() ? table[(n >> 6) & 63] : '=');
+            out.push_back('=');
+        }
+        return out;
+    }
+};
+
 class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPlayer> {
     struct InitializationState {
         std::mutex mutex;
@@ -1409,6 +1842,13 @@ public:
             self->cleanupUiResources();
             PostQuitMessage(0);
         });
+
+        std::shared_ptr<SeekThumbnailer> activeThumbnailer;
+        {
+            std::lock_guard<std::mutex> lock(thumbnailerMutex);
+            activeThumbnailer = std::move(thumbnailer);
+        }
+        if (activeThumbnailer) activeThumbnailer->stop();
 
         stopping.store(true);
         {
@@ -2323,6 +2763,10 @@ private:
     // of this source then forces the hls demuxer.
     std::atomic_bool forceHlsDemuxer = false;
     std::string lastLoadedUrl;                             // Guarded by mpvMutex.
+    std::string thumbnailHeaderFields;                     // Guarded by mpvMutex.
+    bool thumbnailSetUserAgent = false;                    // Guarded by mpvMutex.
+    std::mutex thumbnailerMutex;
+    std::shared_ptr<SeekThumbnailer> thumbnailer;          // Guarded by thumbnailerMutex; started on first hover.
     std::atomic_bool replacingSource = false;
     std::atomic_bool replacementStarting = false;
     // mpv messages of the file now opening or playing and the libmpv error it ended with, read by
@@ -3086,6 +3530,8 @@ private:
                 headers.push_back(c);
             }
         }
+        thumbnailHeaderFields = headers;
+        thumbnailSetUserAgent = !hasUserAgent;
         initialAudioUrl = audioUrl;
         // Keep the addon User-Agent with its other headers. mpv's separate
         // option changes the outgoing header order and can trigger a CDN 403.
@@ -3210,6 +3656,54 @@ private:
         webView->ExecuteScript(wideScript.c_str(), nullptr);
     }
 
+    // Thumbfast seek previews: decodes the hovered time on a second libmpv instance and pushes the
+    // frame to the controls as a JPEG data URL.
+    void requestSeekThumbnail(long long positionMs) {
+        if (stopping.load()) return;
+        SeekThumbnailer::Source source;
+        {
+            std::lock_guard<std::mutex> lock(mpvMutex);
+            if (!mpv) return;
+            source.url = lastLoadedUrl;
+            source.headerFields = thumbnailHeaderFields;
+            source.setUserAgent = thumbnailSetUserAgent;
+            const bool forceHls = forceHlsDemuxer.load();
+            if (forceHls || isHlsSource(source.url)) appendHlsFileOptions(source.loadOptions, startupUserOptionNames);
+            if (forceHls) {
+                if (!source.loadOptions.empty()) source.loadOptions.push_back(',');
+                source.loadOptions += "demuxer-lavf-format=hls";
+            }
+        }
+        if (source.url.empty()) return;
+        const std::string gamma = stringProperty("video-params/gamma", "");
+        source.hdr = gamma == "pq" || gamma == "hlg";
+
+        std::shared_ptr<SeekThumbnailer> active;
+        {
+            std::lock_guard<std::mutex> lock(thumbnailerMutex);
+            if (!thumbnailer) {
+                std::weak_ptr<WindowsMpvWebPlayer> weakSelf = shared_from_this();
+                thumbnailer = std::make_shared<SeekThumbnailer>(
+                    [weakSelf](long long frameMs, const std::string &jpegBase64, int width, int height) {
+                        auto self = weakSelf.lock();
+                        if (!self) return;
+                        std::string script = "window.thumbfastFrame&&window.thumbfastFrame(" + std::to_string(frameMs) +
+                            ",\"data:image/jpeg;base64," + jpegBase64 + "\"," + std::to_string(width) + "," +
+                            std::to_string(height) + ")";
+                        self->postUiTask([weakSelf, script = toWide(script)]() {
+                            auto uiSelf = weakSelf.lock();
+                            if (uiSelf && uiSelf->webView && uiSelf->controlsWebReady.load()) {
+                                uiSelf->webView->ExecuteScript(script.c_str(), nullptr);
+                            }
+                        });
+                    }
+                );
+            }
+            active = thumbnailer;
+        }
+        active->request(source, positionMs);
+    }
+
     void handleWebMessage(const std::wstring &messageJson) {
         std::string type = extractJsonString(messageJson, L"type");
         if (type.empty()) return;
@@ -3236,6 +3730,10 @@ private:
             }
             setPaused(!shouldPlay);
             sendPlayerEvent(type, value);
+            return;
+        }
+        if (type == "thumbfastRequest") {
+            requestSeekThumbnail((long long)std::llround(value));
             return;
         }
         if (type == "dragWindow") {

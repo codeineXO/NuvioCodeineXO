@@ -6,6 +6,7 @@ import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.features.player.AnimeUpscalerMode
 import com.nuvio.app.features.player.AnimeUpscalerOption
 import com.nuvio.app.features.player.PlaybackBufferPreset
+import com.nuvio.app.features.player.SeekPreviewSource
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.PlayerUiMode
 import com.nuvio.app.features.player.SubtitleStyleState
@@ -70,9 +71,10 @@ internal fun playerSettingsSyncState(state: PlayerSettingsUiState, desktop: Bool
         seekPreviewEnabled = true,
         seekPreviewWhileDragging = true,
         seekPreviewWhileHovering = true,
-        seekPreviewWhileKeyboardSeeking = true,
+        seekPreviewWhileKeyboardSeeking = false,
         seekPreviewThumbnailCount = 5,
         seekPreviewSizePercent = 100,
+        seekPreviewSource = SeekPreviewSource.THUMBFAST,
         seekrApiKey = "",
         eyeFilterEnabled = false,
         eyeFilterColor = "#000000",

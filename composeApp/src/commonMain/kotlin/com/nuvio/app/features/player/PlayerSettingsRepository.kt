@@ -139,9 +139,10 @@ data class PlayerSettingsUiState(
     val seekPreviewEnabled: Boolean = true,
     val seekPreviewWhileDragging: Boolean = true,
     val seekPreviewWhileHovering: Boolean = true,
-    val seekPreviewWhileKeyboardSeeking: Boolean = true,
+    val seekPreviewWhileKeyboardSeeking: Boolean = false,
     val seekPreviewThumbnailCount: Int = 5,
     val seekPreviewSizePercent: Int = 100,
+    val seekPreviewSource: SeekPreviewSource = SeekPreviewSource.THUMBFAST,
     val seekrApiKey: String = "",
     val showRemainingTime: Boolean = false,
     val eyeFilterEnabled: Boolean = false,
@@ -157,6 +158,16 @@ data class PlayerSettingsUiState(
 /** How many further sources falling back may try after the auto-selected one fails, by default and at most. */
 const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 3
 val SeekPreviewSizePercents: List<Int> = listOf(75, 100, 125)
+
+/** Where seek previews come from: Seekr sprite sheets, or frames decoded on demand from the stream (Windows). */
+enum class SeekPreviewSource(val key: String) {
+    SEEKR("seekr"),
+    THUMBFAST("thumbfast");
+
+    companion object {
+        fun fromKey(key: String?): SeekPreviewSource? = entries.firstOrNull { it.key == key }
+    }
+}
 val SOURCE_FALLBACK_MAX_SOURCES_RANGE = 1..10
 
 /** How long a source may take to start before falling back treats it as failed, by default and the allowed range, in seconds. */
@@ -282,9 +293,10 @@ object PlayerSettingsRepository {
     private var seekPreviewEnabled = true
     private var seekPreviewWhileDragging = true
     private var seekPreviewWhileHovering = true
-    private var seekPreviewWhileKeyboardSeeking = true
+    private var seekPreviewWhileKeyboardSeeking = false
     private var seekPreviewThumbnailCount = 5
     private var seekPreviewSizePercent = 100
+    private var seekPreviewSource = SeekPreviewSource.THUMBFAST
     private var seekrApiKey = ""
     private var showRemainingTime = false
     private var eyeFilterEnabled = false
@@ -412,9 +424,10 @@ object PlayerSettingsRepository {
         seekPreviewEnabled = true
         seekPreviewWhileDragging = true
         seekPreviewWhileHovering = true
-        seekPreviewWhileKeyboardSeeking = true
+        seekPreviewWhileKeyboardSeeking = false
         seekPreviewThumbnailCount = 5
         seekPreviewSizePercent = 100
+        seekPreviewSource = SeekPreviewSource.THUMBFAST
         seekrApiKey = ""
         showRemainingTime = false
         eyeFilterEnabled = false
@@ -642,9 +655,10 @@ object PlayerSettingsRepository {
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
         seekPreviewWhileDragging = PlayerSettingsStorage.loadSeekPreviewWhileDragging() ?: true
         seekPreviewWhileHovering = PlayerSettingsStorage.loadSeekPreviewWhileHovering() ?: true
-        seekPreviewWhileKeyboardSeeking = PlayerSettingsStorage.loadSeekPreviewWhileKeyboardSeeking() ?: true
+        seekPreviewWhileKeyboardSeeking = PlayerSettingsStorage.loadSeekPreviewWhileKeyboardSeeking() ?: false
         seekPreviewThumbnailCount = PlayerSettingsStorage.loadSeekPreviewThumbnailCount()?.takeIf { it in listOf(1, 3, 5) } ?: 5
         seekPreviewSizePercent = PlayerSettingsStorage.loadSeekPreviewSizePercent()?.takeIf { it in SeekPreviewSizePercents } ?: 100
+        seekPreviewSource = SeekPreviewSource.fromKey(PlayerSettingsStorage.loadSeekPreviewSource()) ?: SeekPreviewSource.THUMBFAST
         seekrApiKey = PlayerSettingsStorage.loadSeekrApiKey() ?: ""
         showRemainingTime = PlayerSettingsStorage.loadShowRemainingTime() ?: false
         eyeFilterEnabled = PlayerSettingsStorage.loadEyeFilterEnabled() ?: false
@@ -1487,6 +1501,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveSeekPreviewSizePercent(normalized)
     }
 
+    fun setSeekPreviewSource(value: SeekPreviewSource) {
+        ensureLoaded()
+        if (seekPreviewSource == value) return
+        seekPreviewSource = value
+        publish()
+        PlayerSettingsStorage.saveSeekPreviewSource(value.key)
+    }
+
     fun setSeekrApiKey(apiKey: String) {
         ensureLoaded()
         val trimmed = apiKey.trim()
@@ -1872,6 +1894,7 @@ object PlayerSettingsRepository {
             seekPreviewWhileKeyboardSeeking = seekPreviewWhileKeyboardSeeking,
             seekPreviewThumbnailCount = seekPreviewThumbnailCount,
             seekPreviewSizePercent = seekPreviewSizePercent,
+            seekPreviewSource = seekPreviewSource,
             seekrApiKey = seekrApiKey,
             showRemainingTime = showRemainingTime,
             eyeFilterEnabled = eyeFilterEnabled,

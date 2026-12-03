@@ -27,6 +27,8 @@ import com.nuvio.app.features.settings.transparentPreviewResource
 import com.nuvio.app.features.settings.DesktopNavigationLayout
 import com.nuvio.app.features.settings.SurfaceStyle
 import com.nuvio.app.features.settings.labelRes
+import com.nuvio.app.features.settings.IosEnumSelectionDialog
+import com.nuvio.app.features.settings.seekPreviewSourceDescription
 import com.nuvio.app.features.settings.SeekrApiKeyDialog
 import com.nuvio.app.features.settings.SettingsNavigationRow
 import nuvio.composeapp.generated.resources.*
@@ -37,6 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import com.nuvio.app.isDesktop
+import com.nuvio.app.isWindows
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -119,6 +122,7 @@ import com.nuvio.app.features.player.AnimeUpscalerMode
 import com.nuvio.app.features.player.AnimeUpscalerOption
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerUiMode
+import com.nuvio.app.features.player.SeekPreviewSource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.player.SubtitleOutlineEffect
 import com.nuvio.app.features.player.SubtitleStyleState
@@ -140,6 +144,7 @@ data class RecommendedPresetState(
     val surfaceStyle: SurfaceStyle = SurfaceStyle.Default,
     val desktopNavigationLayout: DesktopNavigationLayout = DesktopNavigationLayout.Sidebar,
     val seekPreviewEnabled: Boolean = true,
+    val seekPreviewSource: SeekPreviewSource = SeekPreviewSource.THUMBFAST,
     val auraBackgroundEnabled: Boolean = true,
     val appInterface: AppInterface = AppInterface.Default,
     val playerUiMode: PlayerUiMode = PlayerUiMode.CODEINE_XO,
@@ -155,6 +160,10 @@ data class RecommendedPresetState(
     val showTorrentStatsOverlay: Boolean = true,
 )
 
+// Thumbfast needs no key; it only exists on Windows, so other platforms always use Seekr.
+private fun seekrKeyMissing(enabled: Boolean, source: SeekPreviewSource, hasKey: Boolean): Boolean =
+    enabled && (!isWindows || source == SeekPreviewSource.SEEKR) && !hasKey
+
 internal fun applyRecommendedPreset(state: RecommendedPresetState) {
     if (isDesktop) NavigationMotionSettings.select(state.navigationFeel)
     ThemeSettingsRepository.ensureLoaded()
@@ -167,6 +176,7 @@ internal fun applyRecommendedPreset(state: RecommendedPresetState) {
 
     PlayerSettingsRepository.ensureLoaded()
     PlayerSettingsRepository.setSeekPreviewEnabled(state.seekPreviewEnabled)
+    if (isWindows) PlayerSettingsRepository.setSeekPreviewSource(state.seekPreviewSource)
     PlayerSettingsRepository.setPlayerUiMode(state.playerUiMode)
     PlayerSettingsRepository.setShowSeekbarWhileSeeking(state.showSeekbarWhileSeeking)
     PlayerSettingsRepository.setAnimeUpscalerOption(state.animeUpscalerOption)
@@ -378,7 +388,11 @@ fun OnboardingScreen(
                                 isReviewMode = isReviewMode,
                                 presetApplied = presetApplied,
                                 usesRecommendedSettings = presetState == RecommendedPresetState(),
-                                seekPreviewNeedsKey = playerSettings.seekPreviewEnabled && playerSettings.seekrApiKey.isBlank(),
+                                seekPreviewNeedsKey = seekrKeyMissing(
+                                    playerSettings.seekPreviewEnabled,
+                                    playerSettings.seekPreviewSource,
+                                    playerSettings.seekrApiKey.isNotBlank(),
+                                ),
                                 onFinish = onComplete,
                                 onBack = { currentStep = 1 },
                             )
@@ -700,7 +714,7 @@ private fun RecommendedSetupStepContent(
                         subtitle = "Anime upscaling, motion interpolation, and episode options",
                     )
                 }
-                if (presetState.seekPreviewEnabled && !hasSeekrApiKey) {
+                if (seekrKeyMissing(presetState.seekPreviewEnabled, presetState.seekPreviewSource, hasSeekrApiKey)) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = "Seek Previews: API key required. Add your key in Customize.",
@@ -955,6 +969,7 @@ private fun RecommendedPresetReviewDialog(
 
     val listState = rememberLazyListState()
     var showKeyDialog by remember { mutableStateOf(false) }
+    var showSourceDialog by remember { mutableStateOf(false) }
     PlatformBackHandler(enabled = !showKeyDialog, onBack = onDismissRequest)
 
     AppBasicAlertDialog(
@@ -1134,7 +1149,16 @@ private fun RecommendedPresetReviewDialog(
                                     isTablet = false,
                                     onCheckedChange = { onStateChange(state.copy(seekPreviewEnabled = it)) },
                                 )
-                                if (state.seekPreviewEnabled) {
+                                if (state.seekPreviewEnabled && isWindows) {
+                                    SettingsGroupDivider(isTablet = false)
+                                    SettingsNavigationRow(
+                                        title = stringResource(Res.string.xo_seek_preview_source),
+                                        description = onboardingSeekPreviewSourceLabel(state.seekPreviewSource),
+                                        isTablet = false,
+                                        onClick = { showSourceDialog = true },
+                                    )
+                                }
+                                if (state.seekPreviewEnabled && (!isWindows || state.seekPreviewSource == SeekPreviewSource.SEEKR)) {
                                     SettingsGroupDivider(isTablet = false)
                                     SettingsNavigationRow(
                                         title = stringResource(Res.string.settings_playback_seekr_api_key),
@@ -1267,6 +1291,26 @@ private fun RecommendedPresetReviewDialog(
             onDismiss = { showKeyDialog = false },
         )
     }
+    if (showSourceDialog && isWindows) {
+        IosEnumSelectionDialog(
+            title = stringResource(Res.string.xo_seek_preview_source),
+            options = SeekPreviewSource.entries,
+            selected = state.seekPreviewSource,
+            label = { onboardingSeekPreviewSourceLabel(it) },
+            description = { seekPreviewSourceDescription(it) },
+            onSelect = {
+                onStateChange(state.copy(seekPreviewSource = it))
+                showSourceDialog = false
+            },
+            onDismiss = { showSourceDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun onboardingSeekPreviewSourceLabel(source: SeekPreviewSource): String = when (source) {
+    SeekPreviewSource.SEEKR -> stringResource(Res.string.xo_seek_preview_source_seekr)
+    SeekPreviewSource.THUMBFAST -> stringResource(Res.string.xo_seek_preview_source_thumbfast)
 }
 
 @Composable

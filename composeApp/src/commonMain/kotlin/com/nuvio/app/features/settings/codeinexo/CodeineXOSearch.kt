@@ -59,6 +59,7 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
         )
         CodeineXOSection.SeekPreviews -> listOf(
             row("xo-seek-previews", Res.string.settings_playback_seek_previews),
+            row("xo-seek-preview-source", Res.string.xo_seek_preview_source, isVisible = windowsOnly),
             row("xo-seekr-api-key", Res.string.settings_playback_seekr_api_key),
             row("xo-seek-preview-dragging", Res.string.settings_seek_preview_dragging),
             row("xo-seek-preview-hovering", Res.string.settings_seek_preview_hovering),

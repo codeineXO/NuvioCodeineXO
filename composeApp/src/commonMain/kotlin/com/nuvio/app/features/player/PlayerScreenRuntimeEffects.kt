@@ -55,6 +55,7 @@ import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.isDesktop
+import com.nuvio.app.isWindows
 import co.touchlab.kermit.Logger
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -245,7 +246,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
-    val seekPreviewEnabled = playerSettingsUiState.seekPreviewEnabled
+    // Seekr only: Thumbfast previews decode frames locally and need no lookup.
+    val seekPreviewEnabled = playerSettingsUiState.seekPreviewEnabled &&
+        !(isWindows && playerSettingsUiState.seekPreviewSource == SeekPreviewSource.THUMBFAST)
     val seekrApiKey = playerSettingsUiState.seekrApiKey
     val currentDurationMs = playbackSnapshot.durationMs
 

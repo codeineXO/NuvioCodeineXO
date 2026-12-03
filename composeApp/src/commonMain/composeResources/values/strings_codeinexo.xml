@@ -72,4 +72,9 @@
     <string name="xo_subtitle_font">Subtitle Font</string>
     <string name="xo_outline_style">Outline Style</string>
     <string name="xo_outline_thickness">Outline Thickness</string>
+    <string name="xo_seek_preview_source">Preview Source</string>
+    <string name="xo_seek_preview_source_seekr">Seekr</string>
+    <string name="xo_seek_preview_source_thumbfast">Thumbfast</string>
+    <string name="xo_seek_preview_source_seekr_description">Pre-made thumbnails from the Seekr API. Needs an API key.</string>
+    <string name="xo_seek_preview_source_thumbfast_description">Frames decoded on demand from the playing stream. No API key; shows one thumbnail.</string>
 </resources>

@@ -89,6 +89,7 @@ import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.isIos
+import com.nuvio.app.isWindows
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -582,6 +583,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         seekPreviewWhileKeyboardSeeking = playerSettingsUiState.seekPreviewWhileKeyboardSeeking,
         seekPreviewThumbnailCount = playerSettingsUiState.seekPreviewThumbnailCount,
         seekPreviewSizePercent = playerSettingsUiState.seekPreviewSizePercent,
+        seekPreviewSource = if (isWindows) playerSettingsUiState.seekPreviewSource.key else SeekPreviewSource.SEEKR.key,
         seekPreviewVttUrl = seekPreviewTrack?.vttUrl.orEmpty(),
         seekrImdbId = resolvedImdbId.orEmpty(),
         seekrTmdbId = resolvedTmdbId ?: 0,

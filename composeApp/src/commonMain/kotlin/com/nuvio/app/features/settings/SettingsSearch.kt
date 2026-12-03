@@ -811,8 +811,9 @@ internal fun settingsSearchEntries(
         pageLabel = playbackPage,
         section = stringResource(Res.string.settings_seek_preview_section),
         page = SettingsPage.PlaybackInterface,
-        rows = listOf(
+        rows = listOfNotNull(
             PlaybackSearchRow("settings_playback_seek_previews", stringResource(Res.string.settings_playback_seek_previews)),
+            if (isWindows) PlaybackSearchRow("xo_seek_preview_source", stringResource(Res.string.xo_seek_preview_source)) else null,
             PlaybackSearchRow("settings_playback_seekr_api_key", stringResource(Res.string.settings_playback_seekr_api_key)),
             PlaybackSearchRow("settings_seek_preview_dragging", stringResource(Res.string.settings_seek_preview_dragging)),
             PlaybackSearchRow("settings_seek_preview_hovering", stringResource(Res.string.settings_seek_preview_hovering)),
