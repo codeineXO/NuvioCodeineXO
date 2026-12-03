@@ -6914,7 +6914,10 @@ function updateSeekrPreview(positionMs, clientX, trigger = "hovering") {
 const THUMBFAST_TILE_WIDTH = 224;
 let thumbfastFrameData = null;
 let thumbfastRequestedMs = null;
+let thumbfastRequestedAt = 0;
 let thumbfastRequestKey = "";
+// The cursor counts as at rest once no new hovered time has been requested for this long.
+const THUMBFAST_SETTLE_MS = 200;
 
 function requestThumbfastFrame(positionMs) {
   const key = seekHoverSourceKey();
@@ -6927,6 +6930,7 @@ function requestThumbfastFrame(positionMs) {
   const ms = Math.max(0, Math.round(positionMs / 1000) * 1000);
   if (ms === thumbfastRequestedMs) return;
   thumbfastRequestedMs = ms;
+  thumbfastRequestedAt = performance.now();
   send("thumbfastRequest", ms);
 }
 
@@ -6934,8 +6938,11 @@ function currentThumbfastFrame() {
   return thumbfastFrameData && thumbfastFrameData.key === seekHoverSourceKey() ? thumbfastFrameData : null;
 }
 
-window.thumbfastFrame = (_positionMs, url, width, height) => {
+window.thumbfastFrame = (positionMs, url, width, height) => {
   if (!url || !(width > 0) || !(height > 0)) return;
+  // A frame for a time the cursor passed is the live preview while it still moves; once it has come to rest,
+  // a late one would flash a time no longer hovered, so the last frame stays until the hovered one lands.
+  if (positionMs !== thumbfastRequestedMs && performance.now() - thumbfastRequestedAt > THUMBFAST_SETTLE_MS) return;
   thumbfastFrameData = { url, w: width, h: height, key: thumbfastRequestKey };
   if (state.seekPreviewSource === "thumbfast" && activeSeekPreview()) refreshSeekHover();
 };

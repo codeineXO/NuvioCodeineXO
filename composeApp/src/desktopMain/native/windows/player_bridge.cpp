@@ -1141,6 +1141,8 @@ public:
     static constexpr auto kIdleUnload = std::chrono::seconds(30);
     // A source that failed to open is tried again on a hover after this long.
     static constexpr auto kRetryAfterFailure = std::chrono::seconds(10);
+    // A keyframe this close to the hovered time is shown as final (the controls round hovers to whole seconds).
+    static constexpr double kExactSkipMs = 1000.0;
 
     explicit SeekThumbnailer(FrameCallback onFrame) : onFrame(std::move(onFrame)) {}
 
@@ -1199,6 +1201,11 @@ private:
     bool isStopped() {
         std::lock_guard<std::mutex> lock(mutex);
         return stopped;
+    }
+
+    long long currentTargetMs() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return targetMs;
     }
 
     static void setOption(MpvApi &api, mpv_handle *h, const char *name, const char *value) {
@@ -1289,10 +1296,11 @@ private:
             seekStarted = std::chrono::steady_clock::now();
         };
 
-        while (!isStopped()) {
-            mpv_event *event = api.waitEvent(h, 0.5);
-            if (event && event->event_id == MPV_EVENT_SHUTDOWN) break;
-            if (event && event->event_id == MPV_EVENT_FILE_LOADED) {
+        bool shutdown = false;
+        const auto handleEvent = [&](mpv_event *event) {
+            if (event && event->event_id == MPV_EVENT_SHUTDOWN) {
+                shutdown = true;
+            } else if (event && event->event_id == MPV_EVENT_FILE_LOADED) {
                 loaded = true;
             } else if (event && event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 // HDR is also detected here: the main player may not know it yet when the first hover opens
@@ -1313,8 +1321,19 @@ private:
                         skipNextFrame = false;
                         exactDone = false;
                     } else {
+                        // Delivered even when the cursor has moved on: while scrubbing it is the live preview,
+                        // and the controls drop it once the cursor has come to rest elsewhere.
                         deliverFrame(api, h, lastMs);
                         exactDone = exactSeek;
+                        // A keyframe that landed close to the hovered time needs no exact pass: on sparse-keyframe
+                        // sources that pass decodes for seconds and only swaps in a near-identical frame.
+                        double landedSeconds = 0.0;
+                        if (!exactSeek && lastMs == currentTargetMs() &&
+                            api.getProperty(h, "time-pos", MPV_FORMAT_DOUBLE, &landedSeconds) >= 0 &&
+                            std::isfinite(landedSeconds) &&
+                            std::fabs(landedSeconds * 1000.0 - (double)lastMs) <= kExactSkipMs) {
+                            exactDone = true;
+                        }
                     }
                 }
             } else if (event && event->event_id == MPV_EVENT_END_FILE && event->data) {
@@ -1329,6 +1348,11 @@ private:
                     seeking = false;
                 }
             }
+        };
+
+        while (!isStopped()) {
+            handleEvent(api.waitEvent(h, 0.5));
+            if (shutdown) break;
 
             Source source;
             long long wantedMs = -1;
@@ -1372,9 +1396,18 @@ private:
                 seekStarted = now;
                 continue;
             }
-            // A new hover supersedes a slow exact seek at once; mpv drops the older seek.
+            // A new hover supersedes a slow exact seek at once; mpv drops the older seek. Keyframe seeks are left
+            // to land: cancelling them on every move starves a slow stream of frames until the cursor stops.
+            // Restart events already queued belong to the old seek: take them first so one is not credited to
+            // the new seek.
             if (seeking && exactSeek && loaded && wantedMs != lastMs) {
-                issueSeek(wantedMs, false);
+                for (mpv_event *pending = api.waitEvent(h, 0);
+                     pending && pending->event_id != MPV_EVENT_NONE && !shutdown;
+                     pending = api.waitEvent(h, 0)) {
+                    handleEvent(pending);
+                }
+                if (shutdown) break;
+                if (loaded) issueSeek(wantedMs, false);
                 continue;
             }
             if (seeking) {
