@@ -1491,9 +1491,13 @@
   box-shadow: none;
 }
 
+.player.ui-codeinexo #subtitleModal {
+  --cx-subtitle-language-col: 140px;
+}
+
 .player.ui-codeinexo #subtitleModal .subtitle-rails {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) !important;
+  grid-template-columns: var(--cx-subtitle-language-col) minmax(0, 1fr) !important;
   gap: 10px;
   flex: 1 1 auto;
   min-height: 0;
@@ -2211,6 +2215,10 @@
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status {
   position: static;
   flex: 0 0 auto;
+  /* Same width as the Languages column, left-aligned under it. */
+  align-self: flex-start;
+  box-sizing: border-box;
+  width: var(--cx-subtitle-language-col);
   margin-top: 10px;
   padding: 10px 12px;
   gap: 10px;
@@ -2227,6 +2235,10 @@
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status-icon svg {
   width: 18px;
   height: 18px;
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status-title {
   font-size: 12px;
