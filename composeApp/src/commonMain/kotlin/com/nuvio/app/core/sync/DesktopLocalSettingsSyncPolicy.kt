@@ -1,6 +1,8 @@
 package com.nuvio.app.core.sync
 
 import com.nuvio.app.core.ui.PosterCardStyleUiState
+import com.nuvio.app.core.ui.TitleDisplayMode
+import com.nuvio.app.core.ui.WatchedTitlesMode
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.features.player.AnimeUpscalerMode
@@ -15,8 +17,15 @@ import com.nuvio.app.isDesktop
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
-// watchedTitlesMode is a fork-only, per-machine Home filter.
-private val PosterLocalFields = setOf("glowEnabled", "watchedTitlesMode")
+// Fork-only poster fields stay per-machine: stock desktop clients would drop them when they push.
+// Keys are the stored JSON names (heroKenBurnsEnabled is serialized as heroKenBurnsOptIn).
+private val PosterLocalFields = setOf(
+    "glowEnabled",
+    "watchedTitlesMode",
+    "titleDisplayMode",
+    "hideYearEnabled",
+    "heroKenBurnsOptIn",
+)
 
 /** Filter the wire payload, not local storage: existing per-profile preferences need no migration. */
 internal fun posterSettingsForSync(payload: String, desktop: Boolean = isDesktop): String =
@@ -93,7 +102,13 @@ internal fun playerSettingsSyncState(state: PlayerSettingsUiState, desktop: Bool
     )
 
 internal fun posterSettingsSyncState(state: PosterCardStyleUiState, desktop: Boolean = isDesktop): PosterCardStyleUiState =
-    if (!desktop) state else state.copy(glowEnabled = true)
+    if (!desktop) state else state.copy(
+        glowEnabled = true,
+        watchedTitlesMode = WatchedTitlesMode.Off,
+        titleDisplayMode = TitleDisplayMode.Logo,
+        hideYearEnabled = false,
+        heroKenBurnsEnabled = false,
+    )
 
 internal fun metaSettingsSyncState(state: MetaScreenSettingsUiState, desktop: Boolean = isDesktop): MetaScreenSettingsUiState =
     if (!desktop) state else state.copy(
