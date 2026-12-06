@@ -43,7 +43,6 @@ fun HomePosterCard(
 
     HomePosterHoverPreview(
         item = item,
-        isWatched = isWatched,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = if (fillMaxWidth) modifier.fillMaxWidth() else modifier,

@@ -94,7 +94,6 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.extractReleaseYearForDisplay
 import com.nuvio.app.core.ui.NuvioAsyncImage
-import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.TrailerVolumeControl
 import com.nuvio.app.core.ui.TrailerVolumeGesture
@@ -127,7 +126,6 @@ private val HoverPreviewWidth = 600.dp
 @Composable
 internal fun HomePosterHoverPreview(
     item: MetaPreview,
-    isWatched: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -172,7 +170,6 @@ internal fun HomePosterHoverPreview(
         if (engagedNow) {
             HomePosterHoverPreviewEngine(
                 item = item,
-                isWatched = isWatched,
                 onClick = onClick,
                 onLongClick = onLongClick,
                 posterCardStyle = posterCardStyle,
@@ -188,7 +185,6 @@ internal fun HomePosterHoverPreview(
 @Composable
 private fun HomePosterHoverPreviewEngine(
     item: MetaPreview,
-    isWatched: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
     posterCardStyle: PosterCardStyleUiState,
@@ -357,7 +353,6 @@ private fun HomePosterHoverPreviewEngine(
                         ratingSources = previewState.ratingSources,
                         previewWidth = minOf(HoverPreviewWidth, availableWidth.coerceAtLeast(1.dp)),
                         previewMaxHeight = availableHeight.coerceAtLeast(1.dp),
-                        isWatched = isWatched,
                         trailerEnabled = trailerPlaybackEnabled,
                         trailerSoundEnabled = posterCardStyle.hoverPreviewTrailerSoundEnabled,
                         trailerStartSeconds = posterCardStyle.hoverPreviewTrailerStartSeconds,
@@ -385,7 +380,6 @@ private fun HomePosterHoverPreviewEngine(
 private fun HomePosterPreviewCard(
     actionMenuSource: ActionMenuSource,
     item: MetaPreview,
-    isWatched: Boolean,
     ratingSources: List<String>,
     previewWidth: androidx.compose.ui.unit.Dp,
     previewMaxHeight: androidx.compose.ui.unit.Dp,
@@ -529,7 +523,6 @@ private fun HomePosterPreviewCard(
                         showMute = trailerEnabled && trailerPlaying,
                     )
                 }
-                NuvioAnimatedWatchedBadge(isVisible = isWatched)
             }
         }
     }

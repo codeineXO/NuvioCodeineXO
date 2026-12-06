@@ -141,7 +141,6 @@ private fun PosterGridTile(
     } else null
     HomePosterHoverPreview(
         item = item,
-        isWatched = isWatched,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,

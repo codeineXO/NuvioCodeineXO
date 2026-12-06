@@ -540,7 +540,6 @@ private fun TabbedGridContent(
                                 )
                                 HomePosterHoverPreview(
                                     item = item,
-                                    isWatched = isWatched,
                                     onClick = { onPosterClick(item) },
                                     onLongClick = onPosterLongClick?.let { { it(item) } },
                                     modifier = if (isDesktop) Modifier.fillMaxWidth() else Modifier,

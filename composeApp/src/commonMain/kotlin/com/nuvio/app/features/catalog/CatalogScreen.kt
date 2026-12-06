@@ -588,7 +588,6 @@ private fun CatalogPosterTile(
 ) {
     HomePosterHoverPreview(
         item = item,
-        isWatched = isWatched,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = Modifier.fillMaxWidth(),
