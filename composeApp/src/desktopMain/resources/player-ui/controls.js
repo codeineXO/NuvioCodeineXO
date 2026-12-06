@@ -1500,6 +1500,18 @@ const renderPlaybackStats = () => {
   } else {
     setText(statBufferSpeed, "0 MB/s");
   }
+  const parallelRow = document.getElementById("statParallelRow");
+  if (parallelRow) {
+    const limit = Number(stats.parallelConnectionLimit) || 0;
+    parallelRow.hidden = limit <= 0;
+    if (limit > 0) {
+      const active = Number(stats.parallelActiveConnections) || 0;
+      const rate = Number(stats.parallelBytesPerSecond) || 0;
+      const rateText = rate >= 1024 * 1024 ? `${(rate / (1024 * 1024)).toFixed(2)} MB/s` : `${(rate / 1024).toFixed(0)} KB/s`;
+      setText(document.getElementById("statParallelText"),
+        `${active} / ${limit} active · ${rateText}${stats.parallelDegraded ? " · limited by host" : ""}`);
+    }
+  }
   if (statP2pRow && statP2pText) {
     const torrentText = String(state.torrentStatsText || "").trim();
     if (torrentText) {

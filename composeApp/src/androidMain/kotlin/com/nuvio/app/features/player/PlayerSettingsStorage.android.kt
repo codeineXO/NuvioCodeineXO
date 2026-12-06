@@ -1888,6 +1888,10 @@ actual object PlayerSettingsStorage {
     // HLS quality capping is a Windows desktop feature.
     actual fun loadHlsMaxResolution(): Int? = null
     actual fun saveHlsMaxResolution(height: Int) = Unit
+    actual fun loadParallelConnectionsEnabled(): Boolean? = null
+    actual fun saveParallelConnectionsEnabled(enabled: Boolean) = Unit
+    actual fun loadParallelConnectionCount(): Int? = null
+    actual fun saveParallelConnectionCount(count: Int) = Unit
 
     actual fun loadNvidiaRtxHdrEnabled(): Boolean? =
         preferences?.let { sharedPreferences ->

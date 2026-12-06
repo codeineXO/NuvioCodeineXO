@@ -143,6 +143,16 @@ internal class NativePlayerController(
     private var hlsPrepared: HlsStartupTrim.Prepared? = null
 
     /**
+     * Parallel-proxy session per native handle. A session is closed only after its handle's
+     * native teardown ends, so mpv's last reads during shutdown do not fail.
+     */
+    private val parallelProxyTokens = java.util.concurrent.ConcurrentHashMap<Long, String>()
+
+    private fun releaseParallelProxy(nativeHandle: Long) {
+        ParallelStreamProxy.unregister(parallelProxyTokens.remove(nativeHandle))
+    }
+
+    /**
      * A quality switch resuming at [positionMs]. Until [replaced], the old file keeps playing as
      * usual; after it, snapshots hold [positionMs] until the new file has started ([fileStarted])
      * and plays near that position. [sinceNanos] times out whichever phase is current.
@@ -361,6 +371,7 @@ internal class NativePlayerController(
                             NativePlayerBridge.windowsPlaybackStatsJson(current)?.let { Json.parseToJsonElement(it).jsonObject }
                         }.getOrNull()
                         val reopen = session.snapshot.needsReopen(WindowsMpvConfig.settings.value)
+                        val parallel = ParallelStreamProxy.stats(parallelProxyTokens[current])
                         val job = coroutineContext[Job]
                         SwingUtilities.invokeLater {
                             if (!releaseRequested && isPlaybackStatsActive && statsJob === job &&
@@ -370,7 +381,7 @@ internal class NativePlayerController(
                                     JsonObject(it + mapOf(
                                         "mpvConfigStatus" to JsonPrimitive(session.status),
                                         "mpvConfigReopen" to JsonPrimitive(reopen),
-                                    ))
+                                    ) + parallel.toStatsEntries())
                                 }
                                 lastSentControlsStructureKey = null
                                 updateControls(controlsState)
@@ -672,10 +683,21 @@ internal class NativePlayerController(
                 } else {
                     null
                 }
+                // Windows only: serve direct HTTP files through the parallel-connection proxy. Its one
+                // probe also follows redirects, so it replaces the redirect check below.
+                val playerSettings = PlayerSettingsRepository.uiState.value
+                val parallelDecision = if (config != null && hlsTrim == null && playerSettings.parallelConnectionsEnabled) {
+                    ParallelStreamProxy.register(resolvedSource, pending.headerLines, playerSettings.parallelConnectionCount)
+                } else {
+                    null
+                }
+                val parallelProxy = parallelDecision?.registration
                 // Windows only: open a gateway's redirect target directly, so mpv's opens and
                 // seeks do not each go through the gateway again (HLS sources are left as is).
                 val playSource = when {
                     hlsTrim != null -> hlsTrim.localUrl
+                    parallelProxy != null -> parallelProxy.localUrl
+                    parallelDecision != null -> parallelDecision.directUrl ?: resolvedSource
                     config != null -> DirectSourceRedirect.resolve(resolvedSource, pending.headerLines)
                     else -> resolvedSource
                 }
@@ -717,6 +739,7 @@ internal class NativePlayerController(
                             handle = created
                             attachedSource = pending
                             lastAppliedPlaybackBuffer = null
+                            parallelProxy?.let { parallelProxyTokens[created] = it.token }
                             true
                         } else {
                             false
@@ -725,6 +748,7 @@ internal class NativePlayerController(
                     if (!accepted) {
                         runCatching { nativeDispose(created) }
                             .onFailure { error -> recordTerminalDisposeFailure(error, "superseded create", created) }
+                        ParallelStreamProxy.unregister(parallelProxy?.token)
                         return@onSuccess
                     }
                     SwingUtilities.invokeLater {
@@ -763,6 +787,7 @@ internal class NativePlayerController(
                         }
                     }
                 }.onFailure { error ->
+                    ParallelStreamProxy.unregister(parallelProxy?.token)
                     log.w(error) { "attach failed source=${pending.sourceUrl.toPlaybackLogKey()}" }
                     SwingUtilities.invokeLater {
                         if (!releaseRequested && pendingSource === pending) pending.onError(error.message)
@@ -1970,6 +1995,7 @@ internal class NativePlayerController(
                                 failureMessage = "Native player shutdown failed. Quit Nuvio before removing the player."
                                 log.w(error) { "pre-navigation dispose failed handle=$current" }
                             }
+                        releaseParallelProxy(current)
                     }
                     val callbacks = synchronized(lifecycleLock) {
                         releaseInFlight = null
@@ -2158,6 +2184,7 @@ internal class NativePlayerController(
                 awaitStateReads()
                 runCatching { nativeDispose(current) }
                 .onFailure { error -> recordTerminalDisposeFailure(error, "native", current) }
+                releaseParallelProxy(current)
             },
             "nuvio-player-dispose",
         ).apply {

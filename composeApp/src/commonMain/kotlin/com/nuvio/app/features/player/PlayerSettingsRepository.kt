@@ -155,6 +155,9 @@ data class PlayerSettingsUiState(
     val nvidiaRtxHdrEnabled: Boolean = false,
     /** Highest HLS variant height played at startup; 0 plays the best variant. */
     val hlsMaxResolution: Int = 0,
+    /** Desktop: fetch direct HTTP streams over several connections through a local proxy. */
+    val parallelConnectionsEnabled: Boolean = false,
+    val parallelConnectionCount: Int = ParallelConnectionCountDefault,
 )
 
 /** How many further sources falling back may try after the auto-selected one fails, by default and at most. */
@@ -310,6 +313,8 @@ object PlayerSettingsRepository {
     private var playerUiScale = 100
     private var nvidiaRtxHdrEnabled = false
     private var hlsMaxResolution = 0
+    private var parallelConnectionsEnabled = false
+    private var parallelConnectionCount = ParallelConnectionCountDefault
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -443,6 +448,8 @@ object PlayerSettingsRepository {
         playerUiScale = 100
         nvidiaRtxHdrEnabled = false
         hlsMaxResolution = 0
+        parallelConnectionsEnabled = false
+        parallelConnectionCount = ParallelConnectionCountDefault
         publish()
     }
 
@@ -678,6 +685,9 @@ object PlayerSettingsRepository {
         playerUiScale = PlayerSettingsStorage.loadPlayerUiScale()?.coerceIn(50, 150) ?: 100
         nvidiaRtxHdrEnabled = PlayerSettingsStorage.loadNvidiaRtxHdrEnabled() ?: false
         hlsMaxResolution = PlayerSettingsStorage.loadHlsMaxResolution()?.takeIf { it in HlsMaxResolutionOptions } ?: 0
+        parallelConnectionsEnabled = PlayerSettingsStorage.loadParallelConnectionsEnabled() ?: false
+        parallelConnectionCount = PlayerSettingsStorage.loadParallelConnectionCount()
+            ?.coerceIn(ParallelConnectionCountRange) ?: ParallelConnectionCountDefault
         publish()
     }
 
@@ -1627,6 +1637,23 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveHlsMaxResolution(value)
     }
 
+    fun setParallelConnectionsEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (parallelConnectionsEnabled == enabled) return
+        parallelConnectionsEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveParallelConnectionsEnabled(enabled)
+    }
+
+    fun setParallelConnectionCount(count: Int) {
+        ensureLoaded()
+        val value = count.coerceIn(ParallelConnectionCountRange)
+        if (parallelConnectionCount == value) return
+        parallelConnectionCount = value
+        publish()
+        PlayerSettingsStorage.saveParallelConnectionCount(value)
+    }
+
     fun setLibassRenderType(renderType: String) {
         ensureLoaded()
         if (libassRenderType == renderType) return
@@ -1942,6 +1969,8 @@ object PlayerSettingsRepository {
             playerUiScale = playerUiScale,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
             hlsMaxResolution = hlsMaxResolution,
+            parallelConnectionsEnabled = parallelConnectionsEnabled,
+            parallelConnectionCount = parallelConnectionCount,
         )
     }
 
@@ -1956,3 +1985,6 @@ object PlayerSettingsRepository {
 
 /** Allowed HLS max-resolution caps (variant height); 0 means best available. */
 val HlsMaxResolutionOptions: List<Int> = listOf(0, 2160, 1440, 1080, 720, 480, 360)
+
+const val ParallelConnectionCountDefault = 4
+val ParallelConnectionCountRange: IntRange = 2..16

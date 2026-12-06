@@ -277,6 +277,10 @@ internal expect object PlayerSettingsStorage {
     fun saveNvidiaRtxHdrEnabled(enabled: Boolean)
     fun loadHlsMaxResolution(): Int?
     fun saveHlsMaxResolution(height: Int)
+    fun loadParallelConnectionsEnabled(): Boolean?
+    fun saveParallelConnectionsEnabled(enabled: Boolean)
+    fun loadParallelConnectionCount(): Int?
+    fun saveParallelConnectionCount(count: Int)
     fun exportToSyncPayload(): JsonObject
     fun replaceFromSyncPayload(payload: JsonObject)
 }

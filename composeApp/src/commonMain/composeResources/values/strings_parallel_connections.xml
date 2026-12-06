@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parallel_connections_title">Parallel connections</string>
+    <string name="parallel_connections_description">Download direct video links over several connections at once. Speeds up hosts that limit each connection; some hosts may limit accounts that open many.</string>
+    <string name="parallel_connections_count_title">Connections per stream</string>
+    <string name="parallel_connections_count_value">%1$d connections</string>
+</resources>
