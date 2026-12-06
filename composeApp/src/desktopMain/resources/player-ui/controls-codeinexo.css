@@ -1089,8 +1089,9 @@
    (Playback Speed, Anime Upscaler, Audio Tracks, Subtitles, Episodes, Sources)
    ========================================================================== */
 
-/* Drawer tokens: tune every CodeineXO drawer from here. */
-.player.ui-codeinexo,
+/* Drawer tokens: tune every CodeineXO drawer from here. Scoped to every .player so the
+   skip and next-episode prompts share the panel palette in the official UI too. */
+.player,
 .shortcut-sheet-overlay.cx-sheet,
 .playback-stats-overlay {
   --cx-panel-width: clamp(360px, 30vw, 440px);
@@ -1108,6 +1109,33 @@
   --cx-chip-bg: rgba(255, 255, 255, 0.08);
   --cx-chip-hover: rgba(255, 255, 255, 0.14);
   --cx-card-radius: 10px;
+}
+
+/* Skip + next-episode prompts: panel palette in both the official and CodeineXO UIs. */
+.player .skip-prompt,
+.player .next-episode-card {
+  background: var(--cx-panel-bg);
+  border: 1px solid var(--cx-panel-border);
+}
+
+.player .skip-prompt:hover,
+.player .next-episode-card.playable:hover {
+  background: linear-gradient(var(--cx-card-hover), var(--cx-card-hover)), var(--cx-panel-bg);
+}
+
+.player .next-episode-thumb {
+  background: var(--cx-card-bg);
+}
+
+.player .next-episode-action {
+  border-color: transparent;
+  background: var(--cx-chip-bg);
+  transition: background-color 140ms ease;
+}
+
+.player .next-episode-card.playable:hover .next-episode-action:not(.next-episode-exit),
+.player .next-episode-exit:hover {
+  background: var(--cx-chip-hover);
 }
 
 /* All Right-Side Drawers: floating, inset, translucent */

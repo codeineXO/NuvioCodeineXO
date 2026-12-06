@@ -1156,6 +1156,12 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         nextEpisodeCardDismissed,
     ) {
         preloadNextEpisodeSourcesIfDue()
+        // mpv reports core-idle / paused-for-cache while a seek is in flight, so back-to-back seeks
+        // read as loading. Hold the card through that instead of hiding it, re-showing it and
+        // re-running autoplay; the next settled snapshot decides whether it stays.
+        if (showNextEpisodeCard && playbackSnapshot.isLoading && !playbackSnapshot.isOpening &&
+            playbackSnapshotKey == activePlaybackKey && initialSeekApplied && errorMessage == null
+        ) return@LaunchedEffect
         val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
         if (nextEpisodeAutoPlayAutomatic &&
             (!shouldShow || !playerSettingsUiState.streamAutoPlayNextEpisodeEnabled)
