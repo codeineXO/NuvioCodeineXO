@@ -34,6 +34,7 @@ import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.features.library.rememberIsInLibrary
 import com.nuvio.app.core.ui.NuvioPosterRemoveButton
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.desktopPosterHoverScale
@@ -204,7 +205,10 @@ private fun PosterGridTile(
                         )
                     }
                 }
-                NuvioPosterWatchedOverlay(isWatched = isWatched)
+                NuvioPosterWatchedOverlay(
+                    isWatched = isWatched,
+                    isInLibrary = rememberIsInLibrary(item.id, item.type),
+                )
                 if (onRemove != null) {
                     NuvioPosterRemoveButton(
                         onRemove = onRemove,

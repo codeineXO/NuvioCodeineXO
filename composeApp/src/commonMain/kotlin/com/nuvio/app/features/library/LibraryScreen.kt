@@ -1456,6 +1456,7 @@ private fun LazyListScope.librarySections(
                         onPosterLongClick?.let { { it(item, entrySource) } }
                     },
                     onRemove = if (entry.exiting) null else onPosterRemove?.let { { it(item, entrySource) } },
+                    showLibraryMarker = false,
                 )
             }
         }

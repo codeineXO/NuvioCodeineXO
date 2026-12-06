@@ -11,6 +11,7 @@ import com.nuvio.app.core.ui.desktopCatalogShelfPosterBaseWidthDp
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.library.rememberIsInLibrary
 
 @Composable
 fun HomePosterCard(
@@ -23,7 +24,9 @@ fun HomePosterCard(
     onLongClick: (() -> Unit)? = null,
     showLandscapeOverlay: Boolean = true,
     onRemove: (() -> Unit)? = null,
+    showLibraryMarker: Boolean = true,
 ) {
+    val isInLibrary = if (showLibraryMarker) rememberIsInLibrary(item.id, item.type) else false
     val posterCardStyle = rememberPosterCardStyleUiState()
     val isLandscapeMode = useLandscapeBackdropMode || posterCardStyle.catalogLandscapeModeEnabled
     val effectiveLandscapePoster = if (posterCardStyle.alwaysShowLandscapeClearlogo) null else item.landscapePoster
@@ -57,6 +60,7 @@ fun HomePosterCard(
             bottomLeftLogoUrl = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank()) titleLogo else null,
             bottomLeftText = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank() && titleLogo.isNullOrBlank() && !posterCardStyle.hideLabelsEnabled) item.name else null,
             isWatched = isWatched,
+            isInLibrary = isInLibrary,
             fillMaxWidth = fillMaxWidth,
             onClick = onClick,
             onLongClick = onLongClick,

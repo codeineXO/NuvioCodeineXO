@@ -81,6 +81,7 @@ import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.features.library.rememberIsInLibrary
 import com.nuvio.app.core.ui.PosterLandscapeAspectRatio
 import com.nuvio.app.core.ui.PosterGlowOutset
 import com.nuvio.app.core.ui.catalogPosterBaseWidthDp
@@ -419,6 +420,7 @@ fun CatalogScreen(
                                         fillMaxWidth = true,
                                         onClick = itemOnClick,
                                         onLongClick = itemOnLongClick,
+                                        showLibraryMarker = target !is CatalogTarget.Library,
                                     )
                                 } else {
                                     CatalogPosterTile(
@@ -427,6 +429,7 @@ fun CatalogScreen(
                                         hideLabels = posterCardStyle.hideLabelsEnabled,
                                         hideYear = posterCardStyle.hideYearEnabled,
                                         isWatched = isWatched,
+                                        showLibraryMarker = target !is CatalogTarget.Library,
                                         onClick = itemOnClick,
                                         onLongClick = itemOnLongClick,
                                     )
@@ -579,6 +582,7 @@ private fun CatalogPosterTile(
     hideLabels: Boolean,
     hideYear: Boolean = false,
     isWatched: Boolean,
+    showLibraryMarker: Boolean = true,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -636,7 +640,10 @@ private fun CatalogPosterTile(
                         desktopAnimation = rememberAnimatedArtworkAnimation(),
                     )
                 }
-                NuvioPosterWatchedOverlay(isWatched = isWatched)
+                NuvioPosterWatchedOverlay(
+                    isWatched = isWatched,
+                    isInLibrary = showLibraryMarker && rememberIsInLibrary(item.id, item.type),
+                )
             }
             if (!hideLabels) {
                 Text(

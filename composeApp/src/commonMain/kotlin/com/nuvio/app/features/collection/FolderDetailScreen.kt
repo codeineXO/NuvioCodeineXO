@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioPosterCard
+import com.nuvio.app.features.library.rememberIsInLibrary
 import com.nuvio.app.core.ui.PosterGlowOutset
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -554,6 +555,7 @@ private fun TabbedGridContent(
                                         shape = NuvioPosterShape.Poster,
                                         detailLine = item.releaseInfo,
                                         isWatched = isWatched,
+                                        isInLibrary = rememberIsInLibrary(item.id, item.type),
                                         onClick = { onPosterClick(item) },
                                         onLongClick = onPosterLongClick?.let { { it(item) } },
                                     )
