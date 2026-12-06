@@ -26,6 +26,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,7 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -334,7 +338,7 @@ internal fun PersistentHeroPane(
             ?: handoff?.takeIf { loading || seed != null }
             ?: (request?.item ?: seed ?: initialPreview)?.takeIf { showInitialPreview }?.let { LoadedHero(it, null, null) }
         val heroTransition = updateTransition(hero, label = "Persistent hero")
-        PersistentHeroBackdropFrame(backdropModifier) {
+        PersistentHeroBackdropFrame(backdropModifier, kenBurns = true) {
             heroTransition.AnimatedContent(
                 modifier = Modifier.fillMaxSize(),
                 contentKey = { displayed -> displayed?.takeIf { it.backdrop != null }?.item?.stableKey() },
@@ -473,13 +477,17 @@ private fun PersistentHeroBackdropImage(painter: Painter?) {
 }
 
 @Composable
-internal fun PersistentHeroBackdropFrame(modifier: Modifier, artwork: @Composable () -> Unit) {
-    Box(
-        modifier.fillMaxSize()
-            .navigationGlassSource(zIndex = -1f)
-            .background(MaterialTheme.nuvio.colors.background),
-    ) {
-        artwork()
+internal fun PersistentHeroBackdropFrame(
+    modifier: Modifier,
+    kenBurns: Boolean = false,
+    artwork: @Composable () -> Unit,
+) {
+    val zoom = kenBurns && rememberPosterCardStyleUiState().heroKenBurnsEnabled
+    val background = MaterialTheme.nuvio.colors.background
+    Box(modifier.fillMaxSize().background(background)) {
+        // The glass samples a static copy so the zoom never invalidates its blur.
+        Box(Modifier.matchParentSize().navigationGlassSource(zIndex = -1f).background(background)) { artwork() }
+        if (zoom) Box(Modifier.matchParentSize().kenBurns()) { artwork() }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
@@ -523,3 +531,33 @@ internal fun persistentHeroTarget(item: MetaPreview): Modifier {
         .onFocusChanged { if (it.hasFocus) selectCurrent() }
         .hoverable(source, enabled = active && !keyboard)
 }
+
+private const val KenBurnsCycleMs = 24_000
+private const val KenBurnsTickMs = 66L
+private const val KenBurnsMaxZoom = 0.08f
+
+/** Slow ping-pong zoom toward the artwork side, stepped at ~15 fps; pauses on hidden tabs. */
+@Composable
+private fun Modifier.kenBurns(): Modifier {
+    val active = LocalScreenActive.current
+    val phase = remember { floatArrayOf(0f) }
+    val progress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        val step = KenBurnsTickMs.toFloat() / KenBurnsCycleMs
+        while (true) {
+            delay(KenBurnsTickMs)
+            phase[0] = (phase[0] + step) % 2f
+            val x = if (phase[0] <= 1f) phase[0] else 2f - phase[0]
+            progress.floatValue = x * x * (3f - 2f * x)
+        }
+    }
+    return clipToBounds().graphicsLayer {
+        val scale = 1f + KenBurnsMaxZoom * progress.floatValue
+        scaleX = scale
+        scaleY = scale
+        transformOrigin = KenBurnsOrigin
+    }
+}
+
+private val KenBurnsOrigin = TransformOrigin(0.68f, 0.38f)

@@ -164,6 +164,14 @@ internal fun HomePostersSection(isTablet: Boolean) {
                 isTablet = isTablet,
                 onCheckedChange = HomeCatalogSettingsRepository::setAlwaysAnimateCollectionCards,
             )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_hero_ken_burns),
+                description = stringResource(Res.string.settings_hero_ken_burns_description),
+                checked = posterCardStyle.heroKenBurnsEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PosterCardStyleRepository::setHeroKenBurnsEnabled,
+            )
         }
     }
 }

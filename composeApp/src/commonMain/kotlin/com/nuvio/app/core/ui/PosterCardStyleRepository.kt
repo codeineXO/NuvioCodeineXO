@@ -3,6 +3,7 @@ package com.nuvio.app.core.ui
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -60,6 +61,8 @@ private data class StoredPosterCardStylePreferences(
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: String = AnimatedArtworkMode.Always.name,
     val titleDisplayMode: String = TitleDisplayMode.Logo.name,
+    @SerialName("heroKenBurnsOptIn")
+    val heroKenBurnsEnabled: Boolean = false,
 )
 
 data class PosterCardStyleUiState(
@@ -80,6 +83,7 @@ data class PosterCardStyleUiState(
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: AnimatedArtworkMode = AnimatedArtworkMode.Always,
     val titleDisplayMode: TitleDisplayMode = TitleDisplayMode.Logo,
+    val heroKenBurnsEnabled: Boolean = false,
 )
 
 object PosterCardStyleRepository {
@@ -231,6 +235,13 @@ object PosterCardStyleRepository {
         persist()
     }
 
+    fun setHeroKenBurnsEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.heroKenBurnsEnabled == enabled) return
+        _uiState.value = _uiState.value.copy(heroKenBurnsEnabled = enabled)
+        persist()
+    }
+
     fun resetToDefaults() {
         ensureLoaded()
         val defaults = PosterCardStyleUiState(
@@ -243,6 +254,7 @@ object PosterCardStyleRepository {
             trailerVolume = _uiState.value.trailerVolume,
             animatedArtworkMode = _uiState.value.animatedArtworkMode,
             titleDisplayMode = _uiState.value.titleDisplayMode,
+            heroKenBurnsEnabled = _uiState.value.heroKenBurnsEnabled,
         )
         if (_uiState.value == defaults) return
         _uiState.value = defaults
@@ -292,6 +304,7 @@ object PosterCardStyleRepository {
                 titleDisplayMode = TitleDisplayMode.entries
                     .firstOrNull { it.name == stored.titleDisplayMode }
                     ?: TitleDisplayMode.Logo,
+                heroKenBurnsEnabled = stored.heroKenBurnsEnabled,
             )
         } else {
             PosterCardStyleUiState()
@@ -319,6 +332,7 @@ object PosterCardStyleRepository {
                     alwaysShowLandscapeClearlogo = _uiState.value.alwaysShowLandscapeClearlogo,
                     animatedArtworkMode = _uiState.value.animatedArtworkMode.name,
                     titleDisplayMode = _uiState.value.titleDisplayMode.name,
+                    heroKenBurnsEnabled = _uiState.value.heroKenBurnsEnabled,
                 ),
             ),
         )
