@@ -15,9 +15,12 @@ import com.nuvio.app.isDesktop
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+// watchedTitlesMode is a fork-only, per-machine Home filter.
+private val PosterLocalFields = setOf("glowEnabled", "watchedTitlesMode")
+
 /** Filter the wire payload, not local storage: existing per-profile preferences need no migration. */
 internal fun posterSettingsForSync(payload: String, desktop: Boolean = isDesktop): String =
-    withoutLocalFields(payload, setOf("glowEnabled"), desktop)
+    withoutLocalFields(payload, PosterLocalFields, desktop)
 
 internal fun metaSettingsForSync(payload: String, desktop: Boolean = isDesktop): String =
     withoutLocalFields(payload, setOf("episodeCardStyle", "showMetadataInfo"), desktop)
@@ -26,7 +29,7 @@ internal fun restorePosterSettingsFromSync(
     remote: String,
     local: String?,
     desktop: Boolean = isDesktop,
-): String = preservingLocalFields(remote, local, setOf("glowEnabled"), desktop)
+): String = preservingLocalFields(remote, local, PosterLocalFields, desktop)
 
 internal fun restoreMetaSettingsFromSync(
     remote: String,

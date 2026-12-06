@@ -8,6 +8,9 @@ import androidx.compose.ui.Modifier
 import com.nuvio.app.features.catalog.CatalogScreen
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.rememberWatchedTitlesFilter
+import com.nuvio.app.core.ui.LocalDimWatchedPosters
+import androidx.compose.runtime.CompositionLocalProvider
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.navigation.CatalogRoute
@@ -19,6 +22,8 @@ internal data class CatalogLaunch(
     val subtitle: String,
     val target: CatalogTarget,
     val heroPreview: MetaPreview? = null,
+    /** Catalogs opened from a Home row follow the watched-titles setting. */
+    val filterWatched: Boolean = false,
 )
 
 internal object CatalogLaunchStore {
@@ -63,27 +68,31 @@ internal fun CatalogDestination(
     }
 
     val target = launch.target
-    CatalogScreen(
-        title = launch.title,
-        subtitle = launch.subtitle,
-        target = target,
-        initialHeroPreview = launch.heroPreview,
-        launchId = route.launchId,
-        onBack = onBack,
-        onPosterClick = navController::openPreview,
-        onPosterLongClick = { meta: MetaPreview ->
-            onPosterLongClick(
-                if (target is CatalogTarget.Library) {
-                    PosterActionTarget(
-                        preview = meta,
-                        libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L),
-                        libraryListKey = target.sectionType,
-                    )
-                } else {
-                    PosterActionTarget(preview = meta)
-                },
-            )
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
+    val dimWatched = launch.filterWatched && rememberWatchedTitlesFilter().dims
+    CompositionLocalProvider(LocalDimWatchedPosters provides dimWatched) {
+        CatalogScreen(
+            title = launch.title,
+            subtitle = launch.subtitle,
+            target = target,
+            initialHeroPreview = launch.heroPreview,
+            launchId = route.launchId,
+            filterWatched = launch.filterWatched,
+            onBack = onBack,
+            onPosterClick = navController::openPreview,
+            onPosterLongClick = { meta: MetaPreview ->
+                onPosterLongClick(
+                    if (target is CatalogTarget.Library) {
+                        PosterActionTarget(
+                            preview = meta,
+                            libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L),
+                            libraryListKey = target.sectionType,
+                        )
+                    } else {
+                        PosterActionTarget(preview = meta)
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }

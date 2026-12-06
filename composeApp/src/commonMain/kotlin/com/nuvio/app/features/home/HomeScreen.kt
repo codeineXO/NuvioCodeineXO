@@ -224,7 +224,11 @@ fun HomeScreen(
     val addonSignals by AddonRepository.uiState.collectMappedAsState { state ->
         state.addons.enabledAddons().toHomeAddonSignals()
     }
-    val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val repositoryHomeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val watchedTitlesFilter = rememberWatchedTitlesFilter()
+    val homeUiState = remember(repositoryHomeUiState, watchedTitlesFilter) {
+        watchedTitlesFilter.visible(repositoryHomeUiState)
+    }
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState

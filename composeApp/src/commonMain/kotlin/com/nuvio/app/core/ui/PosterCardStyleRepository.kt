@@ -29,6 +29,13 @@ enum class TitleDisplayMode {
     Text,
 }
 
+/** How Home surfaces treat titles the profile has watched. */
+enum class WatchedTitlesMode {
+    Off,
+    Dim,
+    Hide,
+}
+
 /** How animated GIF / WebP posters and episode thumbnails play on desktop. */
 enum class AnimatedArtworkMode {
     Always,
@@ -63,6 +70,7 @@ private data class StoredPosterCardStylePreferences(
     val titleDisplayMode: String = TitleDisplayMode.Logo.name,
     @SerialName("heroKenBurnsOptIn")
     val heroKenBurnsEnabled: Boolean = false,
+    val watchedTitlesMode: String = WatchedTitlesMode.Off.name,
 )
 
 data class PosterCardStyleUiState(
@@ -84,6 +92,7 @@ data class PosterCardStyleUiState(
     val animatedArtworkMode: AnimatedArtworkMode = AnimatedArtworkMode.Always,
     val titleDisplayMode: TitleDisplayMode = TitleDisplayMode.Logo,
     val heroKenBurnsEnabled: Boolean = false,
+    val watchedTitlesMode: WatchedTitlesMode = WatchedTitlesMode.Off,
 )
 
 object PosterCardStyleRepository {
@@ -242,6 +251,13 @@ object PosterCardStyleRepository {
         persist()
     }
 
+    fun setWatchedTitlesMode(mode: WatchedTitlesMode) {
+        ensureLoaded()
+        if (_uiState.value.watchedTitlesMode == mode) return
+        _uiState.value = _uiState.value.copy(watchedTitlesMode = mode)
+        persist()
+    }
+
     fun resetToDefaults() {
         ensureLoaded()
         val defaults = PosterCardStyleUiState(
@@ -255,6 +271,7 @@ object PosterCardStyleRepository {
             animatedArtworkMode = _uiState.value.animatedArtworkMode,
             titleDisplayMode = _uiState.value.titleDisplayMode,
             heroKenBurnsEnabled = _uiState.value.heroKenBurnsEnabled,
+            watchedTitlesMode = _uiState.value.watchedTitlesMode,
         )
         if (_uiState.value == defaults) return
         _uiState.value = defaults
@@ -305,6 +322,9 @@ object PosterCardStyleRepository {
                     .firstOrNull { it.name == stored.titleDisplayMode }
                     ?: TitleDisplayMode.Logo,
                 heroKenBurnsEnabled = stored.heroKenBurnsEnabled,
+                watchedTitlesMode = WatchedTitlesMode.entries
+                    .firstOrNull { it.name == stored.watchedTitlesMode }
+                    ?: WatchedTitlesMode.Off,
             )
         } else {
             PosterCardStyleUiState()
@@ -333,6 +353,7 @@ object PosterCardStyleRepository {
                     animatedArtworkMode = _uiState.value.animatedArtworkMode.name,
                     titleDisplayMode = _uiState.value.titleDisplayMode.name,
                     heroKenBurnsEnabled = _uiState.value.heroKenBurnsEnabled,
+                    watchedTitlesMode = _uiState.value.watchedTitlesMode.name,
                 ),
             ),
         )

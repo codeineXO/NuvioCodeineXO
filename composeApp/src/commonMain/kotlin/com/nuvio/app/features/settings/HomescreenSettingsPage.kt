@@ -138,6 +138,8 @@ internal fun LazyListScope.homescreenSettingsContent(
                     onCheckedChange = HomeCatalogSettingsRepository::setHideUnreleasedContent,
                 )
                 SettingsGroupDivider(isTablet = isTablet)
+                WatchedTitlesSettingsRow(isTablet = isTablet)
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_homescreen_always_animate_collections),
                     description = stringResource(Res.string.settings_homescreen_always_animate_collections_description),

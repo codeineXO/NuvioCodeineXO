@@ -46,6 +46,7 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
             row("xo-hide-year", Res.string.settings_poster_hide_year),
             row("xo-always-animate-collections", Res.string.settings_homescreen_always_animate_collections),
             row("xo-hero-ken-burns", Res.string.settings_hero_ken_burns, Res.string.settings_hero_ken_burns_description),
+            row("xo-watched-titles", Res.string.settings_watched_titles, Res.string.settings_watched_titles_description),
         )
         CodeineXOSection.DetailsPage -> listOf(
             row("xo-metadata-info", Res.string.settings_show_metadata_info, Res.string.settings_show_metadata_info_description),

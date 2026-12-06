@@ -23,6 +23,7 @@ import com.nuvio.app.features.settings.SettingsGroupDivider
 import com.nuvio.app.features.settings.SettingsSection
 import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.features.settings.SurfaceStyleSettingsRow
+import com.nuvio.app.features.settings.WatchedTitlesSettingsRow
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.uiScaleDropdownOptions
 import com.nuvio.app.isDesktop
@@ -172,6 +173,8 @@ internal fun HomePostersSection(isTablet: Boolean) {
                 isTablet = isTablet,
                 onCheckedChange = PosterCardStyleRepository::setHeroKenBurnsEnabled,
             )
+            SettingsGroupDivider(isTablet = isTablet)
+            WatchedTitlesSettingsRow(isTablet = isTablet)
         }
     }
 }

@@ -1434,6 +1434,7 @@ internal fun MainAppContent(
                     subtitle = section.subtitle,
                     target = section.target,
                     heroPreview = section.items.firstOrNull(),
+                    filterWatched = true,
                 ),
             )
             navController.navigate(

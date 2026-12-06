@@ -212,13 +212,17 @@ internal fun FolderDestination(
     LaunchedEffect(active, route.collectionId, route.folderId) {
         if (active) FolderDetailRepository.initialize(route.collectionId, route.folderId)
     }
-    FolderDetailScreen(
-        collectionId = route.collectionId,
-        folderId = route.folderId,
-        title = route.title,
-        onBack = onBack,
-        onCatalogClick = onCatalogClick,
-        onPosterClick = rememberOpenMeta(navController),
-        onPosterLongClick = onPosterLongClick,
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.nuvio.app.core.ui.LocalDimWatchedPosters provides com.nuvio.app.features.home.rememberWatchedTitlesFilter().dims,
+    ) {
+        FolderDetailScreen(
+            collectionId = route.collectionId,
+            folderId = route.folderId,
+            title = route.title,
+            onBack = onBack,
+            onCatalogClick = onCatalogClick,
+            onPosterClick = rememberOpenMeta(navController),
+            onPosterLongClick = onPosterLongClick,
+        )
+    }
 }

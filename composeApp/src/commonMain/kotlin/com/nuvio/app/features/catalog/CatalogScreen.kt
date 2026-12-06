@@ -106,6 +106,8 @@ import com.nuvio.app.isDesktop
 import com.nuvio.app.features.home.AppInterface
 import com.nuvio.app.features.home.components.PersistentHeroPane
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.WatchedTitlesFilter
+import com.nuvio.app.features.home.rememberWatchedTitlesFilter
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
@@ -135,11 +137,25 @@ fun CatalogScreen(
     modifier: Modifier = Modifier,
     initialHeroPreview: MetaPreview? = null,
     launchId: Long? = null,
+    filterWatched: Boolean = false,
 ) {
     val repositoryState by CatalogRepository.uiState.collectAsStateWithLifecycle()
     val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
-    val uiState = repositoryState.takeIf { it.matches(target, homeCatalogSettingsUiState.hideUnreleasedContent) }
+    val loadedUiState = repositoryState.takeIf { it.matches(target, homeCatalogSettingsUiState.hideUnreleasedContent) }
         ?: CatalogUiState(isLoading = true)
+    val watchedTitlesFilter = rememberWatchedTitlesFilter().takeIf { filterWatched } ?: WatchedTitlesFilter.Off
+    val uiState = remember(loadedUiState, watchedTitlesFilter) {
+        val visibleItems = watchedTitlesFilter.visible(loadedUiState.items)
+        if (visibleItems === loadedUiState.items) {
+            loadedUiState
+        } else {
+            // A page that was all watched keeps showing the skeleton while the next one loads.
+            loadedUiState.copy(
+                items = visibleItems,
+                isLoading = loadedUiState.isLoading || (visibleItems.isEmpty() && loadedUiState.canLoadMore),
+            )
+        }
+    }
     val active = LocalScreenActive.current
     val posterCardStyle = rememberPosterCardStyleUiState()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
@@ -168,6 +184,11 @@ fun CatalogScreen(
             target = target,
             launchId = launchId,
         )
+    }
+
+    LaunchedEffect(active, uiState.items.isEmpty(), loadedUiState.items.size, loadedUiState.canLoadMore, loadedUiState.isLoading) {
+        if (!active || uiState.items.isNotEmpty() || loadedUiState.items.isEmpty()) return@LaunchedEffect
+        if (loadedUiState.canLoadMore && !loadedUiState.isLoading) CatalogRepository.loadMore()
     }
 
     LaunchedEffect(gridState, target, homeCatalogSettingsUiState.hideUnreleasedContent) {
@@ -240,7 +261,7 @@ fun CatalogScreen(
         }
         // Desktop keeps a few rows queued so wide grids do not hit the end before the next page lands.
         val loadMoreThreshold = if (isDesktop) (columns * 3).coerceAtLeast(18) else 6
-        LaunchedEffect(active, gridState, loadMoreThreshold, uiState.canLoadMore, uiState.isLoading) {
+        LaunchedEffect(active, gridState, loadMoreThreshold, loadedUiState.canLoadMore, loadedUiState.isLoading) {
             if (!active) return@LaunchedEffect
             snapshotFlow { gridState.layoutInfo }
                 .map { layoutInfo ->
@@ -248,7 +269,7 @@ fun CatalogScreen(
                     layoutInfo.totalItemsCount > 0 && lastVisible >= layoutInfo.totalItemsCount - loadMoreThreshold
                 }
                 .distinctUntilChanged()
-                .filter { it && uiState.canLoadMore && !uiState.isLoading }
+                .filter { it && loadedUiState.canLoadMore && !loadedUiState.isLoading }
                 .collect {
                     CatalogRepository.loadMore()
                 }

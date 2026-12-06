@@ -45,6 +45,7 @@ import com.nuvio.app.core.ui.rememberPosterGlowState
 import com.nuvio.app.core.ui.RemoteNavigationFocusDestination
 import com.nuvio.app.core.ui.remoteNavigationFocusDestination
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.watchedPosterDim
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.watching.application.WatchingState
@@ -143,7 +144,7 @@ private fun PosterGridTile(
         item = item,
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier,
+        modifier = modifier.watchedPosterDim(isWatched),
     ) {
         Column(
             modifier = Modifier

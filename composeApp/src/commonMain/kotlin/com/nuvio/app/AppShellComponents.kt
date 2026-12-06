@@ -114,6 +114,8 @@ import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.collection.Collection
 import com.nuvio.app.features.home.HomeScreen
+import com.nuvio.app.features.home.rememberWatchedTitlesFilter
+import com.nuvio.app.core.ui.LocalDimWatchedPosters
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryScreen
@@ -303,23 +305,25 @@ internal fun AppTabHost(
         when (tab) {
             AppScreenTab.Home -> {
                 key(state.homeContentGeneration) {
-                    HomeScreen(
-                        modifier = Modifier.fillMaxSize(),
-                        topChromePadding = state.topChromePadding(tab),
-                        animateCollectionGifs = state.tabsRouteActiveState.value && !shuffleSelected && selectedTab == AppScreenTab.Home,
-                        scrollToTopRequests = requests.homeScrollToTopRequests,
-                        onCatalogClick = actions.onCatalogClick,
-                        onPosterClick = actions.onPosterClick,
-                        onPosterLongClick = actions.onPosterLongClick,
-                        onContinueWatchingClick = actions.onContinueWatchingClick,
-                        onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
-                        onContinueWatchingRemove = actions.onContinueWatchingRemove,
-                        onContinueWatchingViewAll = actions.onContinueWatchingViewAll,
-                        continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
-                        onFolderClick = actions.onFolderClick,
-                        onCollectionClick = actions.onCollectionClick,
-                        onFirstCatalogRendered = actions.onInitialHomeContentRendered,
-                    )
+                    CompositionLocalProvider(LocalDimWatchedPosters provides rememberWatchedTitlesFilter().dims) {
+                        HomeScreen(
+                            modifier = Modifier.fillMaxSize(),
+                            topChromePadding = state.topChromePadding(tab),
+                            animateCollectionGifs = state.tabsRouteActiveState.value && !shuffleSelected && selectedTab == AppScreenTab.Home,
+                            scrollToTopRequests = requests.homeScrollToTopRequests,
+                            onCatalogClick = actions.onCatalogClick,
+                            onPosterClick = actions.onPosterClick,
+                            onPosterLongClick = actions.onPosterLongClick,
+                            onContinueWatchingClick = actions.onContinueWatchingClick,
+                            onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
+                            onContinueWatchingRemove = actions.onContinueWatchingRemove,
+                            onContinueWatchingViewAll = actions.onContinueWatchingViewAll,
+                            continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
+                            onFolderClick = actions.onFolderClick,
+                            onCollectionClick = actions.onCollectionClick,
+                            onFirstCatalogRendered = actions.onInitialHomeContentRendered,
+                        )
+                    }
                 }
             }
 

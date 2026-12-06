@@ -95,6 +95,8 @@ import com.nuvio.app.features.home.components.PersistentHeroPane
 import com.nuvio.app.features.home.components.HomeCatalogRail
 import com.nuvio.app.features.home.components.HomeCatalogRailEntry
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.WatchedTitlesFilter
+import com.nuvio.app.features.home.rememberWatchedTitlesFilter
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.canOpenCatalog
 import com.nuvio.app.features.home.stableKey
@@ -132,8 +134,18 @@ fun FolderDetailScreen(
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
 ) {
     val repositoryState by FolderDetailRepository.uiState.collectAsState()
-    val uiState = repositoryState.takeIf { it.collectionId == collectionId && it.folderId == folderId }
+    val loadedUiState = repositoryState.takeIf { it.collectionId == collectionId && it.folderId == folderId }
         ?: FolderDetailUiState()
+    val watchedTitlesFilter = rememberWatchedTitlesFilter()
+    val uiState = remember(loadedUiState, watchedTitlesFilter) { loadedUiState.withoutWatched(watchedTitlesFilter) }
+    val selectedTabFilteredEmpty = uiState.selectedTab?.items?.isEmpty() == true &&
+        loadedUiState.selectedTab?.items?.isNotEmpty() == true
+    LaunchedEffect(selectedTabFilteredEmpty, loadedUiState.selectedTab?.items?.size, loadedUiState.selectedTabIsLoadingMore) {
+        // A loaded page that was all watched would leave the grid empty with nothing to scroll; fetch the next one.
+        if (selectedTabFilteredEmpty && loadedUiState.selectedTabCanLoadMore && !loadedUiState.selectedTabIsLoadingMore) {
+            FolderDetailRepository.loadMoreSelectedTab()
+        }
+    }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -193,7 +205,15 @@ fun FolderDetailScreen(
             val gridState = rememberLazyGridState()
             val rowsState = rememberLazyListState()
             val rowScrollState = if (isGrid) gridState else rowsState
-            val rowSlots = if (isGrid) emptyList() else FolderDetailRepository.getRowSlots(uiState)
+            // Rows whose loaded titles are all watched drop out, like Home rows.
+            val emptiedTabs = uiState.tabs.filterIndexed { index, tab ->
+                tab.items.isEmpty() && loadedUiState.tabs.getOrNull(index)?.items?.isNotEmpty() == true
+            }
+            val rowSlots = if (isGrid) {
+                emptyList()
+            } else {
+                FolderDetailRepository.getRowSlots(uiState).filterNot { slot -> emptiedTabs.any { it === slot.tab } }
+            }
             PersistentHeroPane(
                 enabled = persistentHero,
                 onHeroClick = onPosterClick,
@@ -803,3 +823,13 @@ private fun PosterShape.toNuvioPosterShape(): NuvioPosterShape =
         PosterShape.Square -> NuvioPosterShape.Square
         PosterShape.Landscape -> NuvioPosterShape.Landscape
     }
+
+private fun FolderDetailUiState.withoutWatched(filter: WatchedTitlesFilter): FolderDetailUiState {
+    if (!filter.hides) return this
+    return copy(
+        tabs = tabs.map { tab ->
+            val items = filter.visible(tab.items)
+            if (items === tab.items) tab else tab.copy(items = items)
+        },
+    )
+}

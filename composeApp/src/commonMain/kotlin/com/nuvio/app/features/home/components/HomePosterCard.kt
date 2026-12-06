@@ -9,6 +9,7 @@ import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.desktopCatalogShelfPosterBaseWidthDp
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.watchedPosterDim
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.library.rememberIsInLibrary
@@ -45,7 +46,7 @@ fun HomePosterCard(
         item = item,
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = if (fillMaxWidth) modifier.fillMaxWidth() else modifier,
+        modifier = (if (fillMaxWidth) modifier.fillMaxWidth() else modifier).watchedPosterDim(isWatched),
     ) { hoverModifier ->
         NuvioPosterCard(
             title = item.name,
