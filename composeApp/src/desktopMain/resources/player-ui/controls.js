@@ -1002,8 +1002,6 @@ const hideSeekbarOnly = () => {
 
 const triggerSeekbarOnlyOnSeek = () => {
   if (state.showSeekbarWhileSeeking === false) return;
-  const isCodeineXo = (state.playerUiMode || "codeine_xo") === "codeine_xo";
-  if (!isCodeineXo) return;
   const isHidden = !state.controlsVisible || root.classList.contains("chrome-hidden");
   if (!isHidden) return;
 

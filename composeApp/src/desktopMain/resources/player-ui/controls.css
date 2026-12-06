@@ -213,6 +213,27 @@ button:disabled {
   pointer-events: none;
 }
 
+/* Seeking while player UI is hidden (official UI): reveal only the seekbar */
+.player.ui-official.chrome-hidden.codeine-seeking-seekbar-only .progress {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.player.ui-official.chrome-hidden.codeine-seeking-seekbar-hiding .progress {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.player.ui-official.chrome-hidden:is(.codeine-seeking-seekbar-only, .codeine-seeking-seekbar-hiding) .progress :is(.metadata, .chapter-title, .action-pill, .volume-control) {
+  display: none;
+}
+
+.player.ui-official.chrome-hidden:is(.codeine-seeking-seekbar-only, .codeine-seeking-seekbar-hiding) .action-row {
+  margin-top: 10px;
+}
+
 .player.opening-active .top-gradient,
 .player.opening-active .bottom-gradient,
 .player.opening-active .parental-guide,
