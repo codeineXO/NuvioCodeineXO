@@ -1227,7 +1227,8 @@ fun ActiveProfileMiniAvatar(
                 contentDescription = profile.name,
                 modifier = Modifier.size(size.dp).clip(tokens.shapes.avatar),
                 contentScale = ContentScale.Crop,
-                desktopAnimation = NuvioDesktopAnimation.Always,
+                // Always-on GIF avatars repainted the whole window ~10x/s while idle.
+                desktopAnimation = NuvioDesktopAnimation.OnHover,
             )
         } else if (profile.name.isNotBlank()) {
             Text(
