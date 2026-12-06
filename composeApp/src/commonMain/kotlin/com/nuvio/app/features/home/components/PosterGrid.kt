@@ -212,7 +212,7 @@ private fun PosterGridTile(
                 if (onRemove != null) {
                     NuvioPosterRemoveButton(
                         onRemove = onRemove,
-                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
                     )
                 }
             }

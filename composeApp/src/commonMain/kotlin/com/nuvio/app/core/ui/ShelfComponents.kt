@@ -621,7 +621,7 @@ fun NuvioPosterCard(
             if (onRemove != null) {
                 NuvioPosterRemoveButton(
                     onRemove = onRemove,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
                 )
             }
         }
@@ -939,7 +939,7 @@ internal fun NuvioPosterRemoveButton(
 ) {
     Box(
         modifier = modifier
-            .size(24.dp)
+            .size(22.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.70f))
             .clickable(onClick = onRemove),
