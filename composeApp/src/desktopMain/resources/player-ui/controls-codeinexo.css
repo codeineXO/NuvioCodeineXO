@@ -1377,6 +1377,65 @@
   border-color: transparent;
 }
 
+/* Chapter rows: same card / selected treatment as the other pick-lists */
+.player.ui-codeinexo #chapterList {
+  gap: var(--cx-item-gap);
+}
+
+.player.ui-codeinexo #chapterList .chapter-row {
+  padding: 9px 12px;
+  border-radius: var(--cx-card-radius);
+  background: var(--cx-card-bg);
+  border: 1px solid transparent;
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  box-sizing: border-box;
+}
+
+.player.ui-codeinexo #chapterList .chapter-row:hover {
+  background: var(--cx-card-hover);
+}
+
+.player.ui-codeinexo #chapterList .chapter-row:active {
+  transform: scale(0.985);
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current {
+  background: var(--theme-accent, #3b82f6);
+  color: var(--theme-on-accent, #fff);
+  box-shadow: none;
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current:hover {
+  background: var(--theme-accent-strong, #2563eb);
+}
+
+.player.ui-codeinexo #chapterList .chapter-row-name {
+  font-size: 14px;
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current .chapter-row-name {
+  color: inherit;
+  font-weight: 700;
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current :is(.chapter-row-lead, .chapter-row-time, .chapter-row-remaining) {
+  color: var(--theme-on-accent, #fff);
+  opacity: 0.85;
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current .chapter-row-lead svg {
+  fill: currentColor;
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current .chapter-row-bar {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.player.ui-codeinexo #chapterList .chapter-row.current .chapter-row-bar > span {
+  background: var(--theme-on-accent, #fff);
+}
+
 /* Audio Tracks Extras (Night Mode Card) */
 .player.ui-codeinexo #audioModal .audio-panel-extras,
 .player.ui-codeinexo #audioPanelExtras {
