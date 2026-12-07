@@ -37,6 +37,7 @@ import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
 import com.nuvio.app.features.library.rememberIsInLibrary
 import com.nuvio.app.core.ui.NuvioPosterRemoveButton
 import com.nuvio.app.core.ui.SkeletonPoster
+import com.nuvio.app.core.ui.skeleton
 import com.nuvio.app.core.ui.desktopPosterHoverScale
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.posterCardClickable
@@ -164,6 +165,8 @@ private fun PosterGridTile(
                     .posterGlow(glow, glowArtworkKey, RoundedCornerShape(cornerRadiusDp.dp))
                     .clip(RoundedCornerShape(cornerRadiusDp.dp))
                     .background(backgroundColor)
+                    // A title whose details are still loading (Library Watched placeholders).
+                    .then(if (item.poster == null && item.name.isBlank()) Modifier.skeleton(RoundedCornerShape(cornerRadiusDp.dp)) else Modifier)
                     .nuvioCardDepth(
                         shape = RoundedCornerShape(cornerRadiusDp.dp),
                         surface = NuvioCardDepthSurface.Posters,

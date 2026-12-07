@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
@@ -127,7 +128,9 @@ import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.withCustomPosterUrl
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -303,27 +306,69 @@ fun LibraryScreen(
     var watchedType by rememberSaveable { mutableStateOf<String?>(null) }
     var watchedGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var watchedYear by rememberSaveable { mutableStateOf<String?>(null) }
-    val watchedMeta by LibraryWatchedMetaCache.meta.collectAsStateWithLifecycle()
-    val watchedProjection = remember(isWatchedView, watchedUiState.items, watchedUiState.source, fullyWatchedSeriesKeys, watchedMeta) {
-        if (isWatchedView) {
-            buildWatchedLibraryProjection(
-                items = watchedUiState.items,
-                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                episodeRecordsCarryShowInfo = watchedUiState.source.providerId != null,
-                knownMeta = watchedMeta,
-                sectionTitle = ::localizedMediaTypeLabel,
-            )
-        } else {
-            null
-        }
+    // Saved names and posters belong to one watched source: switching it drops them. Re-run when the history
+    // reloads (a profile switch), which also loads that profile's saved entries.
+    if (watchedUiState.isLoaded) {
+        val watchedSourceId = watchedUiState.source.name
+        remember(watchedSourceId) { LibraryWatchedMetaCache.useSource(watchedSourceId) }
     }
-    val watchedMetaRequests = watchedProjection?.needsMeta.orEmpty()
+    // Collected in batches: each landing lookup used to rebuild the whole Watched list on the UI thread.
+    val watchedMeta by remember {
+        LibraryWatchedMetaCache.ensureLoaded()
+        LibraryWatchedMetaCache.batchedMeta
+    }.collectAsStateWithLifecycle(LibraryWatchedMetaCache.meta.value)
     val watchedMetaLoading by LibraryWatchedMetaCache.isLoading.collectAsStateWithLifecycle()
-    val watchedMetaFailedKeys by LibraryWatchedMetaCache.failedKeys.collectAsStateWithLifecycle()
+    val watchedMetaFailedKeys by LibraryWatchedMetaCache.batchedFailedKeys
+        .collectAsStateWithLifecycle(LibraryWatchedMetaCache.failedKeys.value)
+    // A placeholder holds an unnamed title's place while its name loads, so cards never shift when names land.
+    // Title and release sorts would still move it once its details arrive, so they leave it out until then.
+    val watchedPlaceholders = watchedSortOption == LibrarySortOption.DEFAULT ||
+        watchedSortOption == LibrarySortOption.ADDED_DESC ||
+        watchedSortOption == LibrarySortOption.ADDED_ASC
+    val watchedBuildInput = if (isWatchedView) {
+        WatchedLibraryBuildInput(
+            items = watchedUiState.items,
+            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+            episodeRecordsCarryShowInfo = watchedUiState.source.providerId != null,
+            knownMeta = watchedMeta,
+            failedKeys = watchedMetaFailedKeys,
+            placeholders = watchedPlaceholders,
+            sortOption = watchedSortOption,
+            historyLoaded = watchedUiState.isLoaded,
+            profileId = ProfileRepository.activeProfileId,
+        )
+    } else {
+        null
+    }
+    // Rebuilt off the UI thread, and only while Library is on screen: a long history makes it heavy, and
+    // RootTabHost keeps the tab composed after you leave it. Kept while the Saved view is shown, so coming
+    // back shows it at once and rebuilds only if something changed.
+    var watchedBuild by remember { mutableStateOf<WatchedLibraryBuild?>(null) }
+    // A list kept from another profile is never shown: its titles belong to that profile.
+    val keptWatchedBuild = watchedBuild?.takeIf { it.input.profileId == ProfileRepository.activeProfileId }
+    // The first build runs during composition, so the first frame shows cards instead of a skeleton.
+    val firstWatchedBuild = if (keptWatchedBuild == null && watchedBuildInput != null && LocalScreenActive.current) {
+        remember(watchedBuildInput) { buildWatchedLibrary(watchedBuildInput) }
+    } else {
+        null
+    }
+    ScreenActivityEffect(watchedBuildInput) { screenActive ->
+        val input = watchedBuildInput ?: return@ScreenActivityEffect
+        if (!screenActive || keptWatchedBuild?.input == input) return@ScreenActivityEffect
+        val build = firstWatchedBuild?.takeIf { it.input == input }
+            ?: withContext(Dispatchers.Default) { buildWatchedLibrary(input) }
+        watchedBuild = build
+        // Saved entries are pruned to these titles; a history still loading would prune too much.
+        if (input.historyLoaded) LibraryWatchedMetaCache.updateHistory(build.projection.titleKeys)
+    }
+    val shownWatchedBuild = keptWatchedBuild ?: firstWatchedBuild
+    val watchedProjection = shownWatchedBuild?.projection
+    val watchedSections = shownWatchedBuild?.sections.orEmpty()
+    val watchedMetaRequests = watchedProjection?.needsMeta.orEmpty()
     var watchedMetaRetry by remember { mutableStateOf(0) }
     // Only while Library is on screen: RootTabHost keeps the tab composed after you leave it.
-    ScreenActivityEffect(watchedMetaRequests, watchedMetaRetry) { screenActive ->
-        if (screenActive && watchedMetaRequests.isNotEmpty()) LibraryWatchedMetaCache.load(watchedMetaRequests)
+    ScreenActivityEffect(isWatchedView, watchedMetaRequests, watchedMetaRetry) { screenActive ->
+        if (screenActive && isWatchedView && watchedMetaRequests.isNotEmpty()) LibraryWatchedMetaCache.load(watchedMetaRequests)
     }
     ScreenActivityEffect(isWatchedView) { screenActive ->
         if (screenActive && isWatchedView) LibraryWatchedMetaCache.runPosterLookups()
@@ -331,13 +376,17 @@ fun LibraryScreen(
     val unmarkWatchedPoster: (LibraryItem, LibrarySection?) -> Unit = remember {
         { item, _ -> WatchingActions.unmarkPosterWatched(item.toMetaPreview()) }
     }
+    // Fetches a missing poster, or refreshes an old entry. A placeholder's details come with the name lookup
+    // [LibraryWatchedMetaCache.load] already makes.
     val requestWatchedPoster: (LibraryItem) -> Unit = remember {
-        { item -> if (item.poster.isNullOrBlank()) LibraryWatchedMetaCache.requestPoster(item.watchedLibraryMetaRequest()) }
-    }
-    val watchedSections = remember(watchedProjection, watchedSortOption) {
-        watchedProjection?.sections
-            ?.let { sortLibrarySections(it, watchedSortOption, LibrarySourceMode.LOCAL) }
-            .orEmpty()
+        { item ->
+            if (item.name.isNotBlank()) {
+                LibraryWatchedMetaCache.onCardShown(
+                    request = item.watchedLibraryMetaRequest(),
+                    needsPoster = item.poster.isNullOrBlank(),
+                )
+            }
+        }
     }
     val watchedVerticalProjection = remember(watchedSections, watchedType, watchedGenre, watchedYear, displaySettings.layoutMode) {
         if (isWatchedView && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
@@ -512,7 +561,7 @@ fun LibraryScreen(
                 watchedVerticalProjection.selectedType, watchedSortOption),
             rows = navigationRows,
             state = listState,
-            loading = if (isWatchedView) !watchedUiState.isLoaded else !uiState.isLoaded || uiState.isLoading,
+            loading = if (isWatchedView) !watchedUiState.isLoaded || watchedProjection == null else !uiState.isLoaded || uiState.isLoading,
             stopAtBottom = displaySettings.layoutMode == LibraryLayoutMode.VERTICAL,
         )
 
@@ -656,7 +705,8 @@ fun LibraryScreen(
                     null
                 }
                 when {
-                    !watchedUiState.isLoaded || watchedEmptyState == WatchedLibraryEmptyState.LOADING -> {
+                    !watchedUiState.isLoaded || watchedProjection == null ||
+                        watchedEmptyState == WatchedLibraryEmptyState.LOADING -> {
                         if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
                             libraryVerticalSkeletonItems(gridColumns)
                         } else {

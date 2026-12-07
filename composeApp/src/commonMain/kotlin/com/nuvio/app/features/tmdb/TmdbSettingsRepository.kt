@@ -208,6 +208,7 @@ object TmdbSettingsRepository {
     private fun invalidateMetadata() {
         MetaDetailsRepository.clear()
         ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
+        com.nuvio.app.features.library.LibraryWatchedMetaCache.clearForMetadataChange()
     }
 }
 

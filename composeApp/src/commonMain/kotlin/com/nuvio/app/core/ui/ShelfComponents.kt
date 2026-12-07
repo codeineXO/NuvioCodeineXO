@@ -527,6 +527,8 @@ fun NuvioPosterCard(
                 .posterGlow(glow, glowArtworkKey, cardShape)
                 .clip(cardShape)
                 .background(tokens.colors.surface)
+                // A title whose details are still loading (Library Watched placeholders).
+                .then(if (imageUrl == null && title.isBlank()) Modifier.skeleton(cardShape) else Modifier)
                 .nuvioCardDepth(
                     shape = cardShape,
                     surface = NuvioCardDepthSurface.Posters,

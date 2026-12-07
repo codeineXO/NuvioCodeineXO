@@ -5,6 +5,8 @@ import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.isEpisode
 import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watched.watchedItemTypeAliases
+import com.nuvio.app.core.i18n.localizedMediaTypeLabel
+import kotlinx.serialization.Serializable
 
 /** Section key prefix for the Library "Watched" view; never collides with saved-list keys. */
 internal const val WATCHED_LIBRARY_SECTION_PREFIX = "watched:"
@@ -16,14 +18,18 @@ internal const val WATCHED_LIBRARY_SECTION_PREFIX = "watched:"
  *
  * Tracking providers (Trakt, Simkl, MDBList) put the show's name, and sometimes its poster, on episode
  * records ([episodeRecordsCarryShowInfo]); Nuvio's own records carry the episode's title and still instead.
- * A title still without a name is listed in [WatchedLibraryProjection.needsMeta] and left out until
- * [knownMeta] names it. A missing poster alone is not looked up: the card shows its placeholder.
+ * A title still without a name is listed in [WatchedLibraryProjection.needsMeta]. With [placeholders] it is
+ * listed at its final place with a blank name until [knownMeta] names it, so a name landing never shifts the
+ * cards after it; without, or once its lookup is in [failedKeys], it is left out until [knownMeta] names it.
+ * A missing poster alone is not looked up: the card shows its placeholder.
  */
 internal fun buildWatchedLibraryProjection(
     items: List<WatchedItem>,
     fullyWatchedSeriesKeys: Set<String>,
     episodeRecordsCarryShowInfo: Boolean,
     knownMeta: Map<String, WatchedLibraryMeta> = emptyMap(),
+    failedKeys: Set<String> = emptySet(),
+    placeholders: Boolean = false,
     sectionTitle: (String) -> String,
 ): WatchedLibraryProjection {
     val groups = LinkedHashMap<String, WatchedTitleGroup>()
@@ -44,18 +50,22 @@ internal fun buildWatchedLibraryProjection(
     }
 
     val needsMeta = ArrayList<WatchedLibraryMetaRequest>()
+    val titleKeys = HashSet<String>()
     val byType = LinkedHashMap<String, MutableList<LibraryItem>>()
     groups.forEach { (key, group) ->
         val titleItem = group.titleItem
         val fullyWatched = group.canonicalType != "movie" &&
             watchedItemKeys(group.type, group.id).any(fullyWatchedSeriesKeys::contains)
         if (titleItem == null && !fullyWatched) return@forEach
+        titleKeys += key
         val episodeItem = group.episodeItem
         val recordName = titleItem?.name?.takeIf { it.isNotBlank() } ?: episodeItem?.name?.takeIf { it.isNotBlank() }
         // Independent of [knownMeta], so the request list stays stable while lookups land.
         if (recordName == null) needsMeta += WatchedLibraryMetaRequest(key = key, type = group.type, id = group.id)
         val meta = knownMeta[key]
-        val name = recordName ?: meta?.name?.takeIf { it.isNotBlank() } ?: return@forEach
+        val name = recordName ?: meta?.name?.takeIf { it.isNotBlank() }
+            ?: WatchedPlaceholderName.takeIf { placeholders && key !in failedKeys }
+            ?: return@forEach
         val poster = titleItem?.poster?.takeIf { it.isNotBlank() }
             ?: episodeItem?.poster?.takeIf { it.isNotBlank() }
             ?: meta?.poster
@@ -85,12 +95,14 @@ internal fun buildWatchedLibraryProjection(
                 items = sectionItems,
             )
         }
-    return WatchedLibraryProjection(sections = sections, needsMeta = needsMeta)
+    return WatchedLibraryProjection(sections = sections, needsMeta = needsMeta, titleKeys = titleKeys)
 }
 
 internal data class WatchedLibraryProjection(
     val sections: List<LibrarySection>,
     val needsMeta: List<WatchedLibraryMetaRequest>,
+    /** Keys of every title the history lists, named or not; what [LibraryWatchedMetaCache] keeps on disk. */
+    val titleKeys: Set<String> = emptySet(),
 )
 
 internal data class WatchedLibraryMetaRequest(
@@ -99,15 +111,24 @@ internal data class WatchedLibraryMetaRequest(
     val id: String,
 )
 
+@Serializable
 internal data class WatchedLibraryMeta(
     val name: String,
     val poster: String?,
     val releaseInfo: String?,
     val genres: List<String>,
+    /** When it was looked up; 0 (unknown) counts as due a refresh. */
+    val fetchedAtEpochMs: Long = 0L,
 )
 
-internal fun MetaDetails.toWatchedLibraryMeta(): WatchedLibraryMeta =
-    WatchedLibraryMeta(name = name, poster = poster, releaseInfo = releaseInfo, genres = genres)
+internal fun MetaDetails.toWatchedLibraryMeta(fetchedAtEpochMs: Long): WatchedLibraryMeta =
+    WatchedLibraryMeta(
+        name = name,
+        poster = poster,
+        releaseInfo = releaseInfo,
+        genres = genres,
+        fetchedAtEpochMs = fetchedAtEpochMs,
+    )
 
 private class WatchedTitleGroup(
     val id: String,
@@ -127,4 +148,46 @@ private fun canonicalWatchedType(type: String): String = watchedItemTypeAliases(
 internal fun LibraryItem.watchedLibraryMetaRequest(): WatchedLibraryMetaRequest =
     WatchedLibraryMetaRequest(key = "${canonicalWatchedType(type)}:${id.trim()}", type = type, id = id)
 
+/** Name of a Watched card whose title is still being looked up; the card shows a skeleton. */
+internal const val WatchedPlaceholderName = ""
+
 private val WatchedTypeOrder = listOf("movie", "series")
+
+/** Everything the Watched list is built from; a new value means a rebuild. */
+internal data class WatchedLibraryBuildInput(
+    val items: List<WatchedItem>,
+    val fullyWatchedSeriesKeys: Set<String>,
+    val episodeRecordsCarryShowInfo: Boolean,
+    val knownMeta: Map<String, WatchedLibraryMeta>,
+    val failedKeys: Set<String>,
+    val placeholders: Boolean,
+    val sortOption: LibrarySortOption,
+    /** The watched history has loaded, so its titles are all of them. */
+    val historyLoaded: Boolean,
+    /** Profile the history belongs to. */
+    val profileId: Int,
+)
+
+/** A built Watched list: its projection, its sections sorted, and the [input] it was built from. */
+internal class WatchedLibraryBuild(
+    val input: WatchedLibraryBuildInput,
+    val projection: WatchedLibraryProjection,
+    val sections: List<LibrarySection>,
+)
+
+internal fun buildWatchedLibrary(input: WatchedLibraryBuildInput): WatchedLibraryBuild {
+    val projection = buildWatchedLibraryProjection(
+        items = input.items,
+        fullyWatchedSeriesKeys = input.fullyWatchedSeriesKeys,
+        episodeRecordsCarryShowInfo = input.episodeRecordsCarryShowInfo,
+        knownMeta = input.knownMeta,
+        failedKeys = input.failedKeys,
+        placeholders = input.placeholders,
+        sectionTitle = ::localizedMediaTypeLabel,
+    )
+    return WatchedLibraryBuild(
+        input = input,
+        projection = projection,
+        sections = sortLibrarySections(projection.sections, input.sortOption, LibrarySourceMode.LOCAL),
+    )
+}

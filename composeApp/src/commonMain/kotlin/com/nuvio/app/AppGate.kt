@@ -91,6 +91,8 @@ internal suspend fun warmProfileBoundRepositories() {
         WatchedRepository.ensureLoaded()
         WatchProgressRepository.ensureLoaded()
         ContinueWatchingEnrichmentCache.warm(ProfileRepository.activeProfileId)
+        // Read here, off the UI thread, so opening Library doesn't decode the saved Watched posters on it.
+        com.nuvio.app.features.library.LibraryWatchedMetaCache.ensureLoaded()
         CollectionSyncService.startObserving()
         ProfileSettingsSync.startObserving()
     }

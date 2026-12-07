@@ -249,6 +249,7 @@ object ProfileRepository {
         com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
         ContinueWatchingPreferencesRepository.onProfileChanged()
         com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
+        com.nuvio.app.features.library.LibraryWatchedMetaCache.onProfileChanged()
         EpisodeReleaseNotificationsRepository.onProfileChanged()
         TmdbSettingsRepository.onProfileChanged()
         MdbListSettingsRepository.onProfileChanged()
@@ -374,6 +375,7 @@ object ProfileRepository {
         ProfilePinCacheStorage.removePayload(profileIndex)
         ServerRepository.removeProfile(profileIndex)
         UsenetRepository.removeProfile(profileIndex)
+        com.nuvio.app.features.library.LibraryWatchedMetaCache.removeProfile(profileIndex)
 
         if (AuthRepository.state.value.isAnonymous) {
             applyPayloadsLocally(remainingPayloads)
