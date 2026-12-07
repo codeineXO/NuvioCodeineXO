@@ -120,6 +120,7 @@ import com.nuvio.app.features.home.components.homePosterGutterPaddingForWidth
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedRepository
+import com.nuvio.app.features.watching.application.WatchingActions
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.core.poster.CustomPosterScreen
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
@@ -326,6 +327,9 @@ fun LibraryScreen(
     }
     ScreenActivityEffect(isWatchedView) { screenActive ->
         if (screenActive && isWatchedView) LibraryWatchedMetaCache.runPosterLookups()
+    }
+    val unmarkWatchedPoster: (LibraryItem, LibrarySection?) -> Unit = remember {
+        { item, _ -> WatchingActions.unmarkPosterWatched(item.toMetaPreview()) }
     }
     val requestWatchedPoster: (LibraryItem) -> Unit = remember {
         { item -> if (item.poster.isNullOrBlank()) LibraryWatchedMetaCache.requestPoster(item.watchedLibraryMetaRequest()) }
@@ -728,9 +732,11 @@ fun LibraryScreen(
                                 onPosterClick = onPosterClick,
                                 onSectionViewAllClick = null,
                                 onPosterLongClick = watchedLongClick,
-                                onPosterRemove = null,
+                                onPosterRemove = unmarkWatchedPoster,
                                 onDisintegrated = {},
                                 onItemShown = requestWatchedPoster,
+                                showWatchedMarker = false,
+                                showLibraryMarker = true,
                             )
                             LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
                                 projection = watchedVerticalProjection,
@@ -740,8 +746,10 @@ fun LibraryScreen(
                                 posterPattern = effectivePosterPattern,
                                 onPosterClick = onPosterClick,
                                 onPosterLongClick = watchedLongClick,
+                                onPosterRemove = unmarkWatchedPoster,
                                 onItemShown = requestWatchedPoster,
                                 indexRowKeys = true,
+                                showWatchedMarker = false,
                             )
                         }
                     }
@@ -866,6 +874,7 @@ fun LibraryScreen(
                                 onPosterClick = onPosterClick,
                                 onPosterLongClick = onPosterLongClick,
                                 onPosterRemove = onPosterRemove,
+                                showLibraryMarker = false,
                             )
                         }
                     }
@@ -1610,6 +1619,8 @@ private fun LazyListScope.librarySections(
     onPosterRemove: ((LibraryItem, LibrarySection?) -> Unit)?,
     onDisintegrated: (String) -> Unit,
     onItemShown: ((LibraryItem) -> Unit)? = null,
+    showWatchedMarker: Boolean = true,
+    showLibraryMarker: Boolean = false,
 ) {
     items(
         items = displaySections,
@@ -1646,7 +1657,7 @@ private fun LazyListScope.librarySections(
             ) {
                 HomePosterCard(
                     item = posterItem,
-                    isWatched = WatchingState.isPosterWatched(
+                    isWatched = showWatchedMarker && WatchingState.isPosterWatched(
                         watchedKeys = watchedKeys,
                         item = posterItem,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -1658,7 +1669,7 @@ private fun LazyListScope.librarySections(
                         onPosterLongClick?.let { { it(item, entrySource) } }
                     },
                     onRemove = if (entry.exiting) null else onPosterRemove?.let { { it(item, entrySource) } },
-                    showLibraryMarker = false,
+                    showLibraryMarker = showLibraryMarker,
                 )
             }
         }

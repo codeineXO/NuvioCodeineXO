@@ -215,6 +215,8 @@ internal fun LazyListScope.libraryVerticalContent(
     onPosterRemove: ((LibraryItem, LibrarySection?) -> Unit)? = null,
     onItemShown: ((LibraryItem) -> Unit)? = null,
     indexRowKeys: Boolean = false,
+    showWatchedMarker: Boolean = true,
+    showLibraryMarker: Boolean = true,
 ) {
     val rows = projection.entries.chunked(columns)
     items(
@@ -255,6 +257,8 @@ internal fun LazyListScope.libraryVerticalContent(
                     rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) }
                 }
             },
+            showWatchedMarker = showWatchedMarker,
+            showLibraryMarker = showLibraryMarker,
         )
         }
     }

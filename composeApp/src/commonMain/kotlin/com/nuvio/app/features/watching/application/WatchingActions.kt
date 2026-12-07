@@ -26,6 +26,16 @@ import kotlinx.coroutines.launch
 object WatchingActions {
     private val actionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Unmarks a title (for a series, the show and every released episode); no-op if not watched. */
+    fun unmarkPosterWatched(preview: MetaPreview) {
+        actionScope.launch {
+            val isWatched = WatchedRepository.isWatched(id = preview.id, type = preview.type) ||
+                (preview.type.isSeriesLikeWatchingContentType() &&
+                    WatchedRepository.isFullyWatchedSeries(id = preview.id, type = preview.type))
+            if (isWatched) togglePosterWatched(preview)
+        }
+    }
+
     suspend fun togglePosterWatched(preview: MetaPreview) {
         if (!preview.type.isSeriesLikeWatchingContentType()) {
             WatchedRepository.toggleWatched(preview.toWatchedItem(markedAtEpochMs = 0L))

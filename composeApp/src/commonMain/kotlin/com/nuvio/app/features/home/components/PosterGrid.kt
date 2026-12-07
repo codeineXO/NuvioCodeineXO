@@ -66,6 +66,8 @@ internal fun PosterGridRow(
     onPosterRemove: ((MetaPreview) -> Unit)? = null,
     firstPosterFocus: RemoteNavigationFocusDestination? = null,
     posterBackgroundColor: Color = MaterialTheme.colorScheme.surface,
+    showWatchedMarker: Boolean = true,
+    showLibraryMarker: Boolean = true,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
 
@@ -83,7 +85,7 @@ internal fun PosterGridRow(
                 hideLabels = posterCardStyle.hideLabelsEnabled,
                 backgroundColor = posterBackgroundColor,
                 modifier = Modifier.weight(1f).remoteNavigationFocusDestination(firstPosterFocus.takeIf { index == 0 }),
-                isWatched = WatchingState.isPosterWatched(
+                isWatched = showWatchedMarker && WatchingState.isPosterWatched(
                     watchedKeys = watchedKeys,
                     item = item,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -91,6 +93,7 @@ internal fun PosterGridRow(
                 onClick = onPosterClick?.let { { it(item) } },
                 onLongClick = onPosterLongClick?.let { { it(item) } },
                 onRemove = onPosterRemove?.let { { it(item) } },
+                showLibraryMarker = showLibraryMarker,
             )
             }
         }
@@ -134,6 +137,7 @@ private fun PosterGridTile(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
+    showLibraryMarker: Boolean = true,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val glowArtworkKey = "${item.poster}\n${item.rawPosterUrl}"
@@ -207,7 +211,7 @@ private fun PosterGridTile(
                 }
                 NuvioPosterWatchedOverlay(
                     isWatched = isWatched,
-                    isInLibrary = rememberIsInLibrary(item.id, item.type),
+                    isInLibrary = showLibraryMarker && rememberIsInLibrary(item.id, item.type),
                 )
                 if (onRemove != null) {
                     NuvioPosterRemoveButton(
