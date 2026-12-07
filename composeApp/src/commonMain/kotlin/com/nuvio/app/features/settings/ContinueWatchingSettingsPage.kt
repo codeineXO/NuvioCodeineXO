@@ -52,6 +52,8 @@ import nuvio.composeapp.generated.resources.settings_continue_watching_resume_pr
 import nuvio.composeapp.generated.resources.settings_continue_watching_resume_prompt_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_blur_next_up_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_blur_next_up_title
+import nuvio.composeapp.generated.resources.settings_continue_watching_unblur_on_hover_description
+import nuvio.composeapp.generated.resources.settings_unblur_on_hover_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_show_unaired_next_up_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_show_unaired_next_up_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_section_card_style
@@ -89,6 +91,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
     useEpisodeThumbnails: Boolean,
     showUnairedNextUp: Boolean,
     blurNextUp: Boolean,
+    unblurNextUpOnHover: Boolean,
     showResumePromptOnLaunch: Boolean,
     sortMode: ContinueWatchingSortMode,
     clickAction: ContinueWatchingClickAction,
@@ -161,6 +164,15 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                         checked = blurNextUp,
                         isTablet = isTablet,
                         onCheckedChange = ContinueWatchingPreferencesRepository::setBlurNextUp,
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_unblur_on_hover_title),
+                        description = stringResource(Res.string.settings_continue_watching_unblur_on_hover_description),
+                        checked = unblurNextUpOnHover,
+                        enabled = blurNextUp,
+                        isTablet = isTablet,
+                        onCheckedChange = ContinueWatchingPreferencesRepository::setUnblurNextUpOnHover,
                     )
                 }
                 SettingsGroupDivider(isTablet = isTablet)

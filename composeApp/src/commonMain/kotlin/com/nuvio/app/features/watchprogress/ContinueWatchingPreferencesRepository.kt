@@ -20,6 +20,8 @@ private data class StoredContinueWatchingPreferences(
     val showUnairedNextUp: Boolean = true,
     @SerialName("blur_continue_watching_next_up")
     val blurNextUp: Boolean = false,
+    @SerialName("unblur_next_up_on_hover")
+    val unblurNextUpOnHover: Boolean = false,
     val dismissedNextUpKeys: Set<String> = emptySet(),
     val showResumePromptOnLaunch: Boolean = true,
     @SerialName("sort_mode")
@@ -96,6 +98,7 @@ object ContinueWatchingPreferencesRepository {
                 useEpisodeThumbnails = stored.useEpisodeThumbnails,
                 showUnairedNextUp = stored.showUnairedNextUp,
                 blurNextUp = stored.blurNextUp,
+                unblurNextUpOnHover = stored.unblurNextUpOnHover,
                 dismissedNextUpKeys = normalizeDismissedNextUpKeys(stored.dismissedNextUpKeys),
                 showResumePromptOnLaunch = stored.showResumePromptOnLaunch,
                 sortMode = stored.sortMode,
@@ -139,6 +142,12 @@ object ContinueWatchingPreferencesRepository {
     fun setBlurNextUp(enabled: Boolean) {
         ensureLoaded()
         _uiState.value = _uiState.value.copy(blurNextUp = enabled)
+        persist()
+    }
+
+    fun setUnblurNextUpOnHover(enabled: Boolean) {
+        ensureLoaded()
+        _uiState.value = _uiState.value.copy(unblurNextUpOnHover = enabled)
         persist()
     }
 
@@ -200,6 +209,7 @@ object ContinueWatchingPreferencesRepository {
                     useEpisodeThumbnails = _uiState.value.useEpisodeThumbnails,
                     showUnairedNextUp = _uiState.value.showUnairedNextUp,
                     blurNextUp = _uiState.value.blurNextUp,
+                    unblurNextUpOnHover = _uiState.value.unblurNextUpOnHover,
                     dismissedNextUpKeys = _uiState.value.dismissedNextUpKeys,
                     showResumePromptOnLaunch = _uiState.value.showResumePromptOnLaunch,
                     sortMode = _uiState.value.sortMode,

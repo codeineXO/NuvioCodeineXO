@@ -250,6 +250,7 @@ data class ContinueWatchingPreferencesUiState(
     val useEpisodeThumbnails: Boolean = true,
     val showUnairedNextUp: Boolean = true,
     val blurNextUp: Boolean = false,
+    val unblurNextUpOnHover: Boolean = false,
     val dismissedNextUpKeys: Set<String> = emptySet(),
     val showResumePromptOnLaunch: Boolean = true,
     val sortMode: ContinueWatchingSortMode = ContinueWatchingSortMode.DEFAULT,

@@ -13,6 +13,7 @@ import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.PlayerUiMode
 import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.player.SvpMotionOption
+import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesUiState
 import com.nuvio.app.isDesktop
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -27,12 +28,19 @@ private val PosterLocalFields = setOf(
     "heroKenBurnsOptIn",
 )
 
+// Unblur-on-hover toggles are per-machine too; keys are the stored JSON names.
+private val MetaLocalFields = setOf("episodeCardStyle", "showMetadataInfo", "unblur_episodes_on_hover")
+private val ContinueWatchingLocalFields = setOf("unblur_next_up_on_hover")
+
 /** Filter the wire payload, not local storage: existing per-profile preferences need no migration. */
 internal fun posterSettingsForSync(payload: String, desktop: Boolean = isDesktop): String =
     withoutLocalFields(payload, PosterLocalFields, desktop)
 
 internal fun metaSettingsForSync(payload: String, desktop: Boolean = isDesktop): String =
-    withoutLocalFields(payload, setOf("episodeCardStyle", "showMetadataInfo"), desktop)
+    withoutLocalFields(payload, MetaLocalFields, desktop)
+
+internal fun continueWatchingSettingsForSync(payload: String, desktop: Boolean = isDesktop): String =
+    withoutLocalFields(payload, ContinueWatchingLocalFields, desktop)
 
 internal fun restorePosterSettingsFromSync(
     remote: String,
@@ -44,7 +52,13 @@ internal fun restoreMetaSettingsFromSync(
     remote: String,
     local: String?,
     desktop: Boolean = isDesktop,
-): String = preservingLocalFields(remote, local, setOf("episodeCardStyle", "showMetadataInfo"), desktop)
+): String = preservingLocalFields(remote, local, MetaLocalFields, desktop)
+
+internal fun restoreContinueWatchingSettingsFromSync(
+    remote: String,
+    local: String?,
+    desktop: Boolean = isDesktop,
+): String = preservingLocalFields(remote, local, ContinueWatchingLocalFields, desktop)
 
 private fun parsePayload(payload: String?): JsonObject? =
     payload?.takeIf { it.isNotBlank() }?.let {
@@ -114,4 +128,11 @@ internal fun metaSettingsSyncState(state: MetaScreenSettingsUiState, desktop: Bo
     if (!desktop) state else state.copy(
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal,
         showMetadataInfo = false,
+        unblurEpisodesOnHover = false,
     )
+
+internal fun continueWatchingSettingsSyncState(
+    state: ContinueWatchingPreferencesUiState,
+    desktop: Boolean = isDesktop,
+): ContinueWatchingPreferencesUiState =
+    if (!desktop) state else state.copy(unblurNextUpOnHover = false)

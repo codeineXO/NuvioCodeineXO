@@ -2,6 +2,9 @@ package com.nuvio.app.features.details.components
 
 import com.nuvio.app.core.ui.frostedGlassSecondaryContentColor
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.rememberEpisodeSpoilerReveal
+import com.nuvio.app.core.ui.spoilerBlur
+import com.nuvio.app.core.ui.spoilerRevealTarget
 import com.nuvio.app.core.ui.FrostedGlassTokens
 import com.nuvio.app.core.ui.LocalSurfaceStyle
 import com.nuvio.app.core.ui.frostedGlassBorder
@@ -126,7 +129,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -2115,6 +2117,8 @@ private fun EpisodeHorizontalCard(
             )
         } else null
     }
+    val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched
+    val spoilerReveal = rememberEpisodeSpoilerReveal(shouldBlurArtwork)
     Box(
         modifier = modifier
             .width(metrics.cardWidth)
@@ -2127,6 +2131,7 @@ private fun EpisodeHorizontalCard(
                 surface = NuvioCardDepthSurface.EpisodeCards,
                 fallbackBorderAlpha = 0.12f,
             )
+            .spoilerRevealTarget(spoilerReveal)
             .posterCardClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
@@ -2134,14 +2139,13 @@ private fun EpisodeHorizontalCard(
                 zoomCornerRadius = metrics.cornerRadius,
             ),
     ) {
-        val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,
                 contentDescription = video.title,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
+                    .spoilerBlur(shouldBlurArtwork, spoilerReveal),
                 contentScale = ContentScale.Crop,
                 desktopAnimation = rememberAnimatedArtworkAnimation(),
                 onSuccess = { result -> glow?.painter = result.painter },
@@ -2536,6 +2540,8 @@ private fun EpisodeListCard(
         AnimeFillerSettingsRepository.ensureLoaded()
         AnimeFillerSettingsRepository.enabled
     }.collectAsStateWithLifecycle()
+    val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched
+    val spoilerReveal = rememberEpisodeSpoilerReveal(shouldBlurArtwork)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -2550,6 +2556,7 @@ private fun EpisodeListCard(
                     Modifier.navigationGlass(shape = cardShape, backgroundOnly = true)
                 },
             )
+            .spoilerRevealTarget(spoilerReveal)
             .posterCardClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
@@ -2570,14 +2577,13 @@ private fun EpisodeListCard(
                     .clip(if (popupPresentation) cardShape else RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius)),
             ) {
                 val imageUrl = video.thumbnail ?: fallbackImage
-                val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched
                 if (imageUrl != null) {
                     AsyncImage(
                         model = imageUrl,
                         contentDescription = video.title,
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
+                            .spoilerBlur(shouldBlurArtwork, spoilerReveal),
                         contentScale = ContentScale.Crop,
                         desktopAnimation = rememberAnimatedArtworkAnimation(),
                     )

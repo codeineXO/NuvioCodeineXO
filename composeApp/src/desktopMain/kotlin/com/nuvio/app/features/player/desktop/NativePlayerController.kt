@@ -3531,6 +3531,8 @@ internal fun PlayerControlsState.toControlsJson(
         append(',')
         appendJsonField("blurUnwatchedEpisodes", blurUnwatchedEpisodes)
         append(',')
+        appendJsonField("unblurEpisodesOnHover", unblurEpisodesOnHover)
+        append(',')
         appendJsonField("submitIntroSegmentType", submitIntroSegmentType)
         append(',')
         appendJsonField("submitIntroContentKey", submitIntroContentKey)

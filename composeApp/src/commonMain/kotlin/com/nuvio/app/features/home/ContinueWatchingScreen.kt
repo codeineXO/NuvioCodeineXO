@@ -147,6 +147,7 @@ internal fun ContinueWatchingScreen(
                                         layout = layout,
                                         useEpisodeThumbnails = preferences.useEpisodeThumbnails,
                                         blurNextUp = preferences.blurNextUp,
+                                        unblurOnHover = preferences.unblurNextUpOnHover,
                                         onClick = if (entry.exiting) null else { { onItemClick(entry.item) } },
                                         onLongClick = if (entry.exiting) null else { { onItemLongPress(entry.item) } },
                                         onRemove = if (entry.exiting) null else { { onItemRemove(entry.item) } },

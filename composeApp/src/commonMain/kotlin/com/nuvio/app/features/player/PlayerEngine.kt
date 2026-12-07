@@ -434,6 +434,7 @@ data class PlayerControlsState(
     val episodeStreamFilters: List<PlayerControlFilterItem> = emptyList(),
     val episodeStreamItems: List<PlayerControlSourceItem> = emptyList(),
     val blurUnwatchedEpisodes: Boolean = false,
+    val unblurEpisodesOnHover: Boolean = false,
     val submitIntroSegmentType: String = "intro",
     val submitIntroStartTime: String = "00:00",
     val submitIntroEndTime: String = "00:00",

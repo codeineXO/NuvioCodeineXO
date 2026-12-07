@@ -40,13 +40,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.nuvio.app.core.ui.PosterRemoveFadeIn
 import com.nuvio.app.core.ui.PosterRemoveFadeOut
 import com.nuvio.app.core.ui.posterRemoveHover
+import com.nuvio.app.core.ui.SpoilerReveal
+import com.nuvio.app.core.ui.rememberSpoilerReveal
+import com.nuvio.app.core.ui.spoilerBlur
+import com.nuvio.app.core.ui.spoilerRevealTarget
 import com.nuvio.app.core.ui.trackPointerInside
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -294,6 +297,7 @@ internal fun HomeContinueWatchingSection(
     dataSourceKey: WatchProgressSource,
     useEpisodeThumbnails: Boolean = true,
     blurNextUp: Boolean = false,
+    unblurOnHover: Boolean = false,
     modifier: Modifier = Modifier,
     title: String? = null,
     sectionPadding: Dp? = null,
@@ -315,6 +319,7 @@ internal fun HomeContinueWatchingSection(
             style = style,
             useEpisodeThumbnails = useEpisodeThumbnails,
             blurNextUp = blurNextUp,
+            unblurOnHover = unblurOnHover,
             modifier = modifier.fillMaxWidth(),
             title = title,
             sectionPadding = sectionPadding,
@@ -335,6 +340,7 @@ internal fun HomeContinueWatchingSection(
                 style = style,
                 useEpisodeThumbnails = useEpisodeThumbnails,
                 blurNextUp = blurNextUp,
+                unblurOnHover = unblurOnHover,
                 modifier = Modifier.fillMaxWidth(),
                 title = title,
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
@@ -358,6 +364,7 @@ private fun HomeContinueWatchingSectionContent(
     style: ContinueWatchingSectionStyle,
     useEpisodeThumbnails: Boolean,
     blurNextUp: Boolean,
+    unblurOnHover: Boolean,
     modifier: Modifier,
     title: String?,
     sectionPadding: Dp,
@@ -402,7 +409,7 @@ private fun HomeContinueWatchingSectionContent(
                 disintegrating = entry.exiting,
                 onDisintegrated = { disintegration.onDisintegrated(entry.key) },
             ) {
-                ContinueWatchingTile(item, style, layout, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove)
+                ContinueWatchingTile(item, style, layout, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, unblurOnHover)
             }
         }
     }
@@ -418,6 +425,7 @@ internal fun ContinueWatchingTile(
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
     onRemove: (() -> Unit)? = null,
+    unblurOnHover: Boolean = false,
 ) {
     val heroTarget = if (LocalPersistentHeroSelection.current == null || (onClick == null && onLongClick == null)) {
         Modifier
@@ -425,8 +433,13 @@ internal fun ContinueWatchingTile(
         persistentHeroTarget(item.toPersistentHeroPreview())
     }
     val removeHover = remember { mutableStateOf(false) }
-    val tileModifier = if (onRemove != null) heroTarget.trackPointerInside(removeHover) else heroTarget
-    CompositionLocalProvider(LocalContinueWatchingRemoveHover provides removeHover) {
+    val spoilerReveal = if (unblurOnHover && blurNextUp) rememberSpoilerReveal() else null
+    val tileModifier = (if (onRemove != null) heroTarget.trackPointerInside(removeHover) else heroTarget)
+        .spoilerRevealTarget(spoilerReveal)
+    CompositionLocalProvider(
+        LocalContinueWatchingRemoveHover provides removeHover,
+        LocalContinueWatchingSpoilerReveal provides spoilerReveal,
+    ) {
         when (style) {
             ContinueWatchingSectionStyle.Card ->
                 ContinueWatchingCard(item, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, tileModifier)
@@ -439,6 +452,7 @@ internal fun ContinueWatchingTile(
 }
 
 private val LocalContinueWatchingRemoveHover = staticCompositionLocalOf<MutableState<Boolean>?> { null }
+private val LocalContinueWatchingSpoilerReveal = staticCompositionLocalOf<SpoilerReveal?> { null }
 
 @Composable
 private fun ContinueWatchingTopStartControls(
@@ -838,7 +852,7 @@ private fun ContinueWatchingCard(
                 contentDescription = item.title,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)
+                    .spoilerBlur(shouldBlurArtwork, LocalContinueWatchingSpoilerReveal.current)
                     .drawWithContent {
                         drawContent()
 
@@ -1207,7 +1221,7 @@ private fun ContinueWatchingPosterCard(
                     contentDescription = item.title,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
+                        .spoilerBlur(shouldBlurArtwork, LocalContinueWatchingSpoilerReveal.current),
                     contentScale = if (item.isCloudLibraryItem()) ContentScale.Fit else ContentScale.Crop,
                     desktopAnimation = rememberAnimatedArtworkAnimation(),
                     onSuccess = { result -> glow?.painter = result.painter },
@@ -1334,7 +1348,7 @@ private fun ArtworkPanel(
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (blurred) Modifier.blur(18.dp) else Modifier),
+                    .spoilerBlur(blurred, LocalContinueWatchingSpoilerReveal.current),
                 contentScale = contentScale,
                 desktopAnimation = rememberAnimatedArtworkAnimation(),
                 onSuccess = { result -> glow?.painter = result.painter },

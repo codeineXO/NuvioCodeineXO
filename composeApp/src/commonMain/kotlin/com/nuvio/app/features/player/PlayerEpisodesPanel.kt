@@ -39,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -51,6 +50,9 @@ import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.rememberEpisodeSpoilerReveal
+import com.nuvio.app.core.ui.spoilerBlur
+import com.nuvio.app.core.ui.spoilerRevealTarget
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.streams.StreamItem
@@ -465,6 +467,7 @@ private fun EpisodeRow(
     val tokens = MaterialTheme.nuvio
     val cardShape = RoundedCornerShape(16.dp)
     val shouldBlurArtwork = blurUnwatchedEpisodes && !isWatched
+    val spoilerReveal = rememberEpisodeSpoilerReveal(shouldBlurArtwork)
     val playingDescription = stringResource(Res.string.compose_player_playing)
     val episodeCode = when {
         episode.season != null && episode.episode != null -> stringResource(
@@ -496,6 +499,7 @@ private fun EpisodeRow(
             .semantics {
                 if (isCurrent) stateDescription = playingDescription
             }
+            .spoilerRevealTarget(spoilerReveal)
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.Top,
@@ -514,7 +518,7 @@ private fun EpisodeRow(
                     contentDescription = episode.title,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (shouldBlurArtwork) Modifier.blur(NuvioTokens.Space.s18) else Modifier),
+                        .spoilerBlur(shouldBlurArtwork, spoilerReveal, NuvioTokens.Space.s18),
                     contentScale = ContentScale.Crop,
                 )
             }

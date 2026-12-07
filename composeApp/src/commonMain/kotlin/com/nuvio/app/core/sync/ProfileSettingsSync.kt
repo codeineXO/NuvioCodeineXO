@@ -270,7 +270,9 @@ object ProfileSettingsSync {
                 ),
                 metaScreenSettingsPayload = metaSettingsForSync(MetaScreenSettingsStorage.loadPayload().orEmpty().trim()),
                 collectionMobileSettingsPayload = CollectionMobileSettingsStorage.loadPayload().orEmpty().trim(),
-                continueWatchingSettingsPayload = ContinueWatchingPreferencesStorage.loadPayload().orEmpty().trim(),
+                continueWatchingSettingsPayload = continueWatchingSettingsForSync(
+                    ContinueWatchingPreferencesStorage.loadPayload().orEmpty().trim(),
+                ),
                 traktSettingsPayload = TraktSettingsStorage.loadPayload().orEmpty().trim(),
                 traktCommentsSettings = TraktCommentsStorage.exportToSyncPayload(),
                 notificationsSettings = NotificationsSettingsPayload(
@@ -352,7 +354,12 @@ object ProfileSettingsSync {
         CollectionMobileSettingsStorage.savePayload(blob.features.collectionMobileSettingsPayload)
         CollectionMobileSettingsRepository.onProfileChanged()
 
-        ContinueWatchingPreferencesStorage.savePayload(blob.features.continueWatchingSettingsPayload)
+        ContinueWatchingPreferencesStorage.savePayload(
+            restoreContinueWatchingSettingsFromSync(
+                blob.features.continueWatchingSettingsPayload,
+                ContinueWatchingPreferencesStorage.loadPayload(),
+            ),
+        )
         ContinueWatchingPreferencesRepository.onProfileChanged()
 
         TraktSettingsStorage.savePayload(blob.features.traktSettingsPayload)
@@ -404,7 +411,7 @@ object ProfileSettingsSync {
         "mdblist=${MdbListSettingsRepository.uiState.value}",
         "meta=${metaSettingsSyncState(MetaScreenSettingsRepository.uiState.value)}",
         "collection_mobile_settings=${CollectionMobileSettingsRepository.uiState.value}",
-        "continue=${ContinueWatchingPreferencesRepository.uiState.value}",
+        "continue=${continueWatchingSettingsSyncState(ContinueWatchingPreferencesRepository.uiState.value)}",
         "trakt_settings=${TrackingSettingsRepository.uiState.value}",
         "trakt_comments=${TraktCommentsSettings.enabled.value}",
         "episode_release_alerts=${EpisodeReleaseNotificationsRepository.uiState.value.isEnabled}",

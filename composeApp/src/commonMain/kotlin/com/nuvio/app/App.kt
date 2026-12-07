@@ -23,6 +23,10 @@ import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.LocalFrostedGlassEnabled
 import com.nuvio.app.core.ui.LocalNavigationGlassState
+import com.nuvio.app.core.ui.LocalUnblurEpisodesOnHover
+import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import dev.chrisbanes.haze.rememberHazeState
 import com.nuvio.app.core.ui.addPlatformDecoders
 import com.nuvio.app.core.ui.configurePlatformImageLoader
@@ -127,6 +131,11 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
         ThemeSettingsRepository.appScale
     }.collectAsStateWithLifecycle()
 
+    // Read once here so episode cards need no per-card settings collector.
+    val unblurEpisodesOnHover by remember {
+        MetaScreenSettingsRepository.uiState.map { it.unblurEpisodesOnHover }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val baseScale = desktopUiScaleForWindow(maxWidth.value, maxHeight.value)
         val effectiveScale = if (isDesktop) baseScale * (appScale / 100f) else baseScale
@@ -142,6 +151,7 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
                 LocalSurfaceStyle provides surfaceStyle,
                 LocalFrostedGlassEnabled provides (surfaceStyle == SurfaceStyle.FrostedGlass),
                 LocalNavigationGlassState provides rememberHazeState(),
+                LocalUnblurEpisodesOnHover provides unblurEpisodesOnHover,
             ) {
                 content()
             }

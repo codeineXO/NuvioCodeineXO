@@ -4130,6 +4130,17 @@ button:disabled {
   transform: scale(1.15);
 }
 
+/* Unblur on Hover: fade the spoiler blur out while the row is hovered or keyboard-focused. */
+.episode-thumb.reveal-on-hover img {
+  transition: filter 200ms ease, transform 200ms ease;
+}
+
+.episode-row:hover .episode-thumb.reveal-on-hover img,
+.episode-row:focus-visible .episode-thumb.reveal-on-hover img {
+  filter: blur(0);
+  transform: scale(1);
+}
+
 .episode-code {
   position: absolute;
   left: 8px;

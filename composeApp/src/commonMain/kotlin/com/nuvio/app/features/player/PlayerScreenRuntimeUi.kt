@@ -799,6 +799,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         episodeStreamFilters = episodeStreamFilters,
         episodeStreamItems = episodeStreamItems,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
+        unblurEpisodesOnHover = metaScreenSettingsUiState.unblurEpisodesOnHover,
         submitIntroSegmentType = submitIntroSegmentType,
         submitIntroContentKey = activeSubmitIntroContentKey(),
         submitIntroStartTime = submitIntroStartTimeStr,

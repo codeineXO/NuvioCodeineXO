@@ -574,6 +574,7 @@ let state = {
   episodeStreamFilters: [],
   episodeStreamItems: [],
   blurUnwatchedEpisodes: false,
+  unblurEpisodesOnHover: false,
   submitIntroSegmentType: "intro",
   submitIntroStartTime: "00:00",
   submitIntroEndTime: "00:00",
@@ -4043,7 +4044,8 @@ const appendEpisodeRow = (container, item) => {
   });
 
   const thumb = document.createElement("span");
-  thumb.className = `episode-thumb${state.blurUnwatchedEpisodes && !item.isWatched && !item.isCurrent ? " blurred" : ""}`;
+  const blurThumb = state.blurUnwatchedEpisodes && !item.isWatched && !item.isCurrent;
+  thumb.className = `episode-thumb${blurThumb ? " blurred" : ""}${blurThumb && state.unblurEpisodesOnHover ? " reveal-on-hover" : ""}`;
   if (item.thumbnail) {
     const image = document.createElement("img");
     image.alt = "";
@@ -4658,6 +4660,7 @@ const getEpisodesModalSignature = () => {
     state.noEpisodesLabel || "",
     state.noStreamsLabel || "",
     Boolean(state.blurUnwatchedEpisodes),
+    Boolean(state.unblurEpisodesOnHover),
     Boolean(state.episodeStreamsIsLoading),
     state.selectedEpisodeLabel || "",
     state.selectedEpisodeReleaseDate || "",
