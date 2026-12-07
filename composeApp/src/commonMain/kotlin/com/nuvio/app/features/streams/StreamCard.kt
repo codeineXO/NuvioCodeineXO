@@ -8,6 +8,10 @@ import com.nuvio.app.core.ui.LocalFrostedGlassEnabled
 import com.nuvio.app.core.ui.frostedGlassSecondaryContentColor
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.remoteNavigationTarget
+import com.nuvio.app.core.ui.PosterRemoveFadeIn
+import com.nuvio.app.core.ui.PosterRemoveFadeOut
+import com.nuvio.app.core.ui.posterRemoveHover
+import com.nuvio.app.core.ui.trackPointerInside
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -137,6 +141,7 @@ internal fun StreamCard(
         (showFileSizeBadges && streamSize != null && streamSize > 0L)
     var cardPositionInRoot by remember { mutableStateOf(Offset.Zero) }
     val hasQuickActions = isDesktop && (onCopyLink != null || onDownload != null)
+    val quickActionsHover = remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -192,6 +197,7 @@ internal fun StreamCard(
                     Modifier
                 },
             )
+            .then(if (hasQuickActions) Modifier.trackPointerInside(quickActionsHover) else Modifier)
             .then(
                 if (resultsGlass) Modifier
                     .navigationGlassFeedback(interactionSource, cardShape)
@@ -301,17 +307,20 @@ internal fun StreamCard(
                     )
                 }
             }
-            if (hasQuickActions && !showAddonLogo) {
-                // Keeps the text clear of the corner shortcuts.
-                Spacer(modifier = Modifier.width(48.dp))
-            }
         }
         if (hasQuickActions) {
-            StreamCardQuickActions(
-                onCopyLink = onCopyLink,
-                onDownload = onDownload,
+            // Overlays the card's top-right corner on hover; the text keeps its full width underneath.
+            AnimatedVisibility(
+                visible = quickActionsHover.posterRemoveHover(),
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp),
-            )
+                enter = PosterRemoveFadeIn,
+                exit = PosterRemoveFadeOut,
+            ) {
+                StreamCardQuickActions(
+                    onCopyLink = onCopyLink,
+                    onDownload = onDownload,
+                )
+            }
         }
     }
 }
