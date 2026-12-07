@@ -493,7 +493,7 @@ fun LibraryScreen(
             else if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
                 gridEntries.chunked(gridColumns).mapIndexed { index, entries ->
                     // The sticky header and saved controls precede the poster rows.
-                    PosterNavigationRow(entries.libraryGridRowKey(), entries.map { it.item.toMetaPreview().stableKey() }, index + 2, grid = true)
+                    PosterNavigationRow(entries.libraryGridRowKey(index, byIndex = isWatchedView), entries.map { it.item.toMetaPreview().stableKey() }, index + 2, grid = true)
                 }
             } else {
                 rowSections.mapIndexed { index, section ->
@@ -741,6 +741,7 @@ fun LibraryScreen(
                                 onPosterClick = onPosterClick,
                                 onPosterLongClick = watchedLongClick,
                                 onItemShown = requestWatchedPoster,
+                                indexRowKeys = true,
                             )
                         }
                     }

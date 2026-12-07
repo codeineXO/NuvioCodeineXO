@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.composed
@@ -538,9 +540,17 @@ fun NuvioPosterCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // The title stands in for the artwork until it has loaded, and if it never does.
+            // The title stands in for the artwork until it has loaded, and if it never does. It waits a moment
+            // first: a card rebuilt with cached artwork gets it a frame later and would otherwise blink its title.
             var artworkLoaded by remember(imageUrl, fallbackImageUrl) { mutableStateOf(false) }
-            if (imageUrl == null || !artworkLoaded) {
+            var titleStandInDue by remember(imageUrl, fallbackImageUrl) { mutableStateOf(imageUrl == null) }
+            if (imageUrl != null && !artworkLoaded && !titleStandInDue) {
+                LaunchedEffect(imageUrl, fallbackImageUrl) {
+                    delay(PosterTitleStandInDelayMs)
+                    titleStandInDue = true
+                }
+            }
+            if (imageUrl == null || (!artworkLoaded && titleStandInDue)) {
                 Text(
                     text = title,
                     modifier = Modifier.padding(horizontal = NuvioTokens.Space.s14),
@@ -799,6 +809,9 @@ private fun NuvioViewAllPill(
 
 internal const val NuvioDesktopCatalogShelfPosterScale = 1.4f
 private const val DesktopPosterHoverScale = 1.045f
+
+/** How long a poster card waits for its artwork before showing the title in its place. */
+private const val PosterTitleStandInDelayMs = 250L
 
 internal fun desktopCatalogShelfPosterBaseWidthDp(
     basePosterWidthDp: Int,

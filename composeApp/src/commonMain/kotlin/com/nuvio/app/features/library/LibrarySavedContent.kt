@@ -214,13 +214,15 @@ internal fun LazyListScope.libraryVerticalContent(
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
     onPosterRemove: ((LibraryItem, LibrarySection?) -> Unit)? = null,
     onItemShown: ((LibraryItem) -> Unit)? = null,
+    indexRowKeys: Boolean = false,
 ) {
+    val rows = projection.entries.chunked(columns)
     items(
-        items = projection.entries.chunked(columns),
-        key = { rowEntries ->
-            rowEntries.libraryGridRowKey()
-        },
-    ) { rowEntries ->
+        count = rows.size,
+        key = { index -> rows[index].libraryGridRowKey(index, indexRowKeys) },
+    ) { index ->
+        val rowEntries = rows[index]
+        val rowKey = rowEntries.libraryGridRowKey(index, indexRowKeys)
         if (onItemShown != null) {
             LaunchedEffect(rowEntries) { rowEntries.forEach { entry -> onItemShown(entry.item) } }
         }
@@ -231,7 +233,7 @@ internal fun LazyListScope.libraryVerticalContent(
                 }
             }
         }
-        RemotePosterRow("library", rowEntries.libraryGridRowKey()) {
+        RemotePosterRow("library", rowKey) {
         PosterGridRow(
             items = resolvedItems,
             columns = columns,
@@ -258,8 +260,13 @@ internal fun LazyListScope.libraryVerticalContent(
     }
 }
 
-internal fun List<LibraryVerticalEntry>.libraryGridRowKey(): String =
-    first().item.let { "library-vertical:${it.type}:${it.id}" }
+/**
+ * Key of a grid row. By default the row's first title; with [byIndex], its position, for lists whose
+ * titles arrive over time (Watched): an insertion then shifts posters between kept rows instead of
+ * giving every later row a new key, which rebuilt their cards and reloaded their artwork.
+ */
+internal fun List<LibraryVerticalEntry>.libraryGridRowKey(index: Int, byIndex: Boolean = false): String =
+    if (byIndex) "library-vertical-row:$index" else first().item.let { "library-vertical:${it.type}:${it.id}" }
 
 internal fun LazyListScope.libraryVerticalSkeletonItems(columns: Int) {
     items(

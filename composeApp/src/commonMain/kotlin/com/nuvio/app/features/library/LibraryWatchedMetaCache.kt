@@ -2,6 +2,10 @@ package com.nuvio.app.features.library
 
 import com.nuvio.app.features.details.MetaDetailsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,15 +27,22 @@ internal object LibraryWatchedMetaCache {
     /** Keys the latest [load] could not look up. */
     val failedKeys: StateFlow<Set<String>> = _failedKeys.asStateFlow()
 
-    /** Looks the requests up one at a time; runs until done or until the caller's scope is cancelled. */
+    /** Looks the requests up, [LookupConcurrency] at a time; runs until done or until the caller's scope is cancelled. */
     suspend fun load(requests: List<WatchedLibraryMetaRequest>) {
         val pending = requests.filterNot { it.key in _meta.value }
         if (pending.isEmpty()) return
         _failedKeys.value = emptySet()
         _isLoading.value = true
         try {
-            pending.forEach { request ->
-                if (!lookUp(request)) _failedKeys.update { it + request.key }
+            coroutineScope {
+                val permits = Semaphore(LookupConcurrency)
+                pending.forEach { request ->
+                    launch {
+                        permits.withPermit {
+                            if (!lookUp(request)) _failedKeys.update { it + request.key }
+                        }
+                    }
+                }
             }
         } finally {
             _isLoading.value = false
@@ -49,16 +60,22 @@ internal object LibraryWatchedMetaCache {
     }
 
     /**
-     * Works through queued poster lookups, one at a time, until the caller's scope is cancelled. Each
-     * title is tried once per run, so a title that failed is tried again the next time the view opens.
+     * Works through queued poster lookups, [LookupConcurrency] at a time, until the caller's scope is
+     * cancelled. One at a time, each full meta fetch made the cards fill in one by one. Each title is tried
+     * once per run, so a title that failed is tried again the next time the view opens.
      */
-    suspend fun runPosterLookups() {
+    suspend fun runPosterLookups(): Unit = coroutineScope {
         val attempted = HashSet<String>()
+        val permits = Semaphore(LookupConcurrency)
         wantedPosters.collect { wanted ->
             wanted.values
                 .filter { request -> request.key !in _meta.value && attempted.add(request.key) }
                 .forEach { request ->
-                    if (lookUp(request)) wantedPosters.update { it - request.key }
+                    launch {
+                        permits.withPermit {
+                            if (lookUp(request)) wantedPosters.update { it - request.key }
+                        }
+                    }
                 }
         }
     }
@@ -77,6 +94,8 @@ internal object LibraryWatchedMetaCache {
         return true
     }
 }
+
+private const val LookupConcurrency = 8
 
 /** What the Watched view shows when it has no titles ready. */
 internal enum class WatchedLibraryEmptyState { LOADING, FAILED, EMPTY }
