@@ -1177,6 +1177,7 @@ object WatchedRepository {
             watchedKeys = watchedKeys,
             isLoaded = isLoaded,
             hasLoadedRemoteItems = hasLoadedRemoteItems,
+            source = activeSource,
         )
         log.i {
             "Watched publish source=$activeSource provider=${activeSource.providerId?.storageId ?: "nuvio"} " +

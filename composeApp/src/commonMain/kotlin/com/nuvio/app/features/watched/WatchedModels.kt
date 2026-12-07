@@ -3,6 +3,7 @@ package com.nuvio.app.features.watched
 import com.nuvio.app.core.time.parseZonedIsoDateTimeToEpochMs
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tracking.TrackingAttributedItem
+import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watching.domain.WatchingContentRef
 import com.nuvio.app.features.watching.domain.watchedKey
 import kotlinx.serialization.Serializable
@@ -31,6 +32,8 @@ data class WatchedUiState(
     val watchedKeys: Set<String> = emptySet(),
     val isLoaded: Boolean = false,
     val hasLoadedRemoteItems: Boolean = false,
+    /** The source [items] were read from. */
+    val source: WatchProgressSource = WatchProgressSource.NUVIO_SYNC,
 )
 
 fun MetaPreview.toWatchedItem(markedAtEpochMs: Long): WatchedItem =

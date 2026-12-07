@@ -77,4 +77,10 @@
     <string name="xo_seek_preview_source_thumbfast">Thumbfast</string>
     <string name="xo_seek_preview_source_seekr_description">Pre-made thumbnails from the Seekr API. Needs an API key.</string>
     <string name="xo_seek_preview_source_thumbfast_description">Frames decoded on demand from the playing stream. No API key; shows one thumbnail.</string>
+    <string name="xo_library_sort_watched_desc">Recently Watched</string>
+    <string name="xo_library_sort_watched_asc">Oldest Watched</string>
+    <string name="xo_library_watched_empty_title">Nothing watched yet</string>
+    <string name="xo_library_watched_empty_message">Movies you mark as watched and series you finish show up here.</string>
+    <string name="xo_library_watched_load_failed_title">Couldn't load watched titles</string>
+    <string name="xo_library_watched_load_failed_message">Some watched series couldn't be looked up. Check your connection and try again.</string>
 </resources>

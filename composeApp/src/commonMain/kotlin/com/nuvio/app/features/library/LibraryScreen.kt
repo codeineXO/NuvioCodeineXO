@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.i18n.localizedByteUnit
+import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.ui.DisintegrationRequest
@@ -291,6 +292,77 @@ fun LibraryScreen(
             )
         }
     }
+    // Watched view: its own sort and filters, so browsing it leaves the Saved view's settings alone.
+    val isWatchedView = sourceMode == LibraryViewMode.Watched
+    var watchedSortName by rememberSaveable { mutableStateOf(LibrarySortOption.ADDED_DESC.name) }
+    val watchedSortOption = effectiveLibrarySortOption(
+        selected = runCatching { LibrarySortOption.valueOf(watchedSortName) }.getOrDefault(LibrarySortOption.ADDED_DESC),
+        sourceMode = LibrarySourceMode.LOCAL,
+    )
+    var watchedType by rememberSaveable { mutableStateOf<String?>(null) }
+    var watchedGenre by rememberSaveable { mutableStateOf<String?>(null) }
+    var watchedYear by rememberSaveable { mutableStateOf<String?>(null) }
+    val watchedMeta by LibraryWatchedMetaCache.meta.collectAsStateWithLifecycle()
+    val watchedProjection = remember(isWatchedView, watchedUiState.items, watchedUiState.source, fullyWatchedSeriesKeys, watchedMeta) {
+        if (isWatchedView) {
+            buildWatchedLibraryProjection(
+                items = watchedUiState.items,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                episodeRecordsCarryShowInfo = watchedUiState.source.providerId != null,
+                knownMeta = watchedMeta,
+                sectionTitle = ::localizedMediaTypeLabel,
+            )
+        } else {
+            null
+        }
+    }
+    val watchedMetaRequests = watchedProjection?.needsMeta.orEmpty()
+    val watchedMetaLoading by LibraryWatchedMetaCache.isLoading.collectAsStateWithLifecycle()
+    val watchedMetaFailedKeys by LibraryWatchedMetaCache.failedKeys.collectAsStateWithLifecycle()
+    var watchedMetaRetry by remember { mutableStateOf(0) }
+    // Only while Library is on screen: RootTabHost keeps the tab composed after you leave it.
+    ScreenActivityEffect(watchedMetaRequests, watchedMetaRetry) { screenActive ->
+        if (screenActive && watchedMetaRequests.isNotEmpty()) LibraryWatchedMetaCache.load(watchedMetaRequests)
+    }
+    ScreenActivityEffect(isWatchedView) { screenActive ->
+        if (screenActive && isWatchedView) LibraryWatchedMetaCache.runPosterLookups()
+    }
+    val requestWatchedPoster: (LibraryItem) -> Unit = remember {
+        { item -> if (item.poster.isNullOrBlank()) LibraryWatchedMetaCache.requestPoster(item.watchedLibraryMetaRequest()) }
+    }
+    val watchedSections = remember(watchedProjection, watchedSortOption) {
+        watchedProjection?.sections
+            ?.let { sortLibrarySections(it, watchedSortOption, LibrarySourceMode.LOCAL) }
+            .orEmpty()
+    }
+    val watchedVerticalProjection = remember(watchedSections, watchedType, watchedGenre, watchedYear, displaySettings.layoutMode) {
+        if (isWatchedView && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
+            buildLibraryVerticalProjection(
+                sections = watchedSections,
+                sourceMode = LibrarySourceMode.LOCAL,
+                selectedSectionKey = null,
+                selectedType = watchedType,
+                sortOption = watchedSortOption,
+                selectedGenre = watchedGenre,
+                selectedYear = watchedYear,
+            )
+        } else {
+            LibraryVerticalProjection(
+                availableSections = emptyList(),
+                selectedSectionKey = null,
+                availableTypes = emptyList(),
+                selectedType = null,
+                entries = emptyList(),
+            )
+        }
+    }
+    val watchedDisplaySections = remember(watchedSections, displaySettings.layoutMode) {
+        if (isWatchedView && displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
+            watchedSections.map { section -> section.toFullDisplaySection() }
+        } else {
+            emptyList()
+        }
+    }
     val retryLibraryLoad: () -> Unit = {
         NetworkStatusRepository.requestRefresh(force = true)
         coroutineScope.launch {
@@ -377,7 +449,7 @@ fun LibraryScreen(
 
         val posterCardStyle = rememberPosterCardStyleUiState()
         val useGutterLayout = isDesktop &&
-            sourceMode == LibraryViewMode.Saved &&
+            (sourceMode == LibraryViewMode.Saved || isWatchedView) &&
             displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL &&
             homeCatalogSettings.scrollPostersLayoutEnabled
         // AppTabHost already removes the sidebar inset from Library's available width.
@@ -406,15 +478,25 @@ fun LibraryScreen(
             }
         }
 
-        val navigationRows = remember(sourceMode, displaySettings.layoutMode, verticalProjection.entries, gridColumns, librarySectionsDisplay) {
-            if (sourceMode != LibraryViewMode.Saved) emptyList()
+        val navigationRows = remember(
+            sourceMode,
+            displaySettings.layoutMode,
+            verticalProjection.entries,
+            gridColumns,
+            librarySectionsDisplay,
+            watchedVerticalProjection.entries,
+            watchedDisplaySections,
+        ) {
+            val gridEntries = if (isWatchedView) watchedVerticalProjection.entries else verticalProjection.entries
+            val rowSections = if (isWatchedView) watchedDisplaySections else librarySectionsDisplay
+            if (sourceMode != LibraryViewMode.Saved && !isWatchedView) emptyList()
             else if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
-                verticalProjection.entries.chunked(gridColumns).mapIndexed { index, entries ->
+                gridEntries.chunked(gridColumns).mapIndexed { index, entries ->
                     // The sticky header and saved controls precede the poster rows.
                     PosterNavigationRow(entries.libraryGridRowKey(), entries.map { it.item.toMetaPreview().stableKey() }, index + 2, grid = true)
                 }
             } else {
-                librarySectionsDisplay.mapIndexed { index, section ->
+                rowSections.mapIndexed { index, section ->
                     PosterNavigationRow("library-horizontal:${section.type}", section.previewEntries.map { it.globalKey }, index + 2)
                 }
             }
@@ -422,10 +504,11 @@ fun LibraryScreen(
         BindPosterNavigationPage(
             pageId = "library",
             context = listOf(ProfileRepository.activeProfileId, sourceMode, uiState.sourceMode, displaySettings.layoutMode,
-                verticalProjection.selectedSectionKey, verticalProjection.selectedType, effectiveSortOption),
+                verticalProjection.selectedSectionKey, verticalProjection.selectedType, effectiveSortOption,
+                watchedVerticalProjection.selectedType, watchedSortOption),
             rows = navigationRows,
             state = listState,
-            loading = !uiState.isLoaded || uiState.isLoading,
+            loading = if (isWatchedView) !watchedUiState.isLoaded else !uiState.isLoaded || uiState.isLoading,
             stopAtBottom = displaySettings.layoutMode == LibraryLayoutMode.VERTICAL,
         )
 
@@ -473,8 +556,8 @@ fun LibraryScreen(
                             backgroundColor = androidx.compose.ui.graphics.Color.Transparent,
                             showFullscreenAction = false,
                             actions = {
-                                if (sourceMode == LibraryViewMode.Saved) {
-                                    LibraryListManagementButton()
+                                if (sourceMode == LibraryViewMode.Saved || isWatchedView) {
+                                    if (!isWatchedView) LibraryListManagementButton()
                                     val targetLayout = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
                                         LibraryLayoutMode.VERTICAL
                                     } else {
@@ -554,6 +637,114 @@ fun LibraryScreen(
                     onRefresh = { CloudLibraryRepository.refresh() },
                     onConnectCloudClick = onConnectCloudClick,
                 )
+            } else if (isWatchedView) {
+                val watchedLongClick: ((LibraryItem, LibrarySection) -> Unit)? = onPreviewLongClick?.let { callback ->
+                    { item, _ -> callback(item.toMetaPreview()) }
+                }
+                val watchedEmptyState = if (watchedSections.isEmpty()) {
+                    watchedLibraryEmptyState(
+                        needsMeta = watchedMetaRequests,
+                        knownMeta = watchedMeta,
+                        failedKeys = watchedMetaFailedKeys,
+                        isLoading = watchedMetaLoading,
+                    )
+                } else {
+                    null
+                }
+                when {
+                    !watchedUiState.isLoaded || watchedEmptyState == WatchedLibraryEmptyState.LOADING -> {
+                        if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
+                            libraryVerticalSkeletonItems(gridColumns)
+                        } else {
+                            items(2) {
+                                HomeSkeletonRow(
+                                    modifier = Modifier.padding(bottom = posterSectionBottomPadding),
+                                    horizontalPadding = posterSectionPadding,
+                                    useGutterLayout = useGutterLayout,
+                                )
+                            }
+                        }
+                    }
+
+                    watchedEmptyState == WatchedLibraryEmptyState.FAILED -> {
+                        item(key = "library-watched-failed") {
+                            if (networkStatusUiState.isOfflineLike) {
+                                NuvioNetworkOfflineCard(
+                                    condition = networkStatusUiState.condition,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    onRetry = { watchedMetaRetry++ },
+                                )
+                            } else {
+                                HomeEmptyStateCard(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    title = stringResource(Res.string.xo_library_watched_load_failed_title),
+                                    message = stringResource(Res.string.xo_library_watched_load_failed_message),
+                                    actionLabel = stringResource(Res.string.action_retry),
+                                    onActionClick = { watchedMetaRetry++ },
+                                )
+                            }
+                        }
+                    }
+
+                    watchedSections.isEmpty() -> {
+                        item(key = "library-watched-empty") {
+                            HomeEmptyStateCard(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                title = stringResource(Res.string.xo_library_watched_empty_title),
+                                message = stringResource(Res.string.xo_library_watched_empty_message),
+                            )
+                        }
+                    }
+
+                    else -> {
+                        item(key = "library-watched-controls:${displaySettings.layoutMode}:$watchedSortOption") {
+                            LibrarySavedControls(
+                                layoutMode = displaySettings.layoutMode,
+                                sourceMode = LibrarySourceMode.LOCAL,
+                                sortOption = watchedSortOption,
+                                verticalProjection = watchedVerticalProjection,
+                                watchedFilter = LibraryWatchedFilter.ALL,
+                                onSectionSelected = {},
+                                onTypeSelected = { watchedType = it },
+                                onGenreSelected = { genre -> watchedGenre = genre },
+                                onYearSelected = { year -> watchedYear = year },
+                                onWatchedFilterSelected = {},
+                                onSortSelected = { option -> watchedSortName = option.name },
+                                modifier = libraryContentTransitionModifier()
+                                    .padding(horizontal = 16.dp),
+                                watchedView = true,
+                            )
+                        }
+                        when (displaySettings.layoutMode) {
+                            LibraryLayoutMode.HORIZONTAL -> librarySections(
+                                displaySections = watchedDisplaySections,
+                                sectionPadding = posterSectionPadding,
+                                sectionBottomPadding = posterSectionBottomPadding,
+                                useGutterLayout = useGutterLayout,
+                                watchedKeys = watchedUiState.watchedKeys,
+                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                sortOption = watchedSortOption,
+                                posterPattern = effectivePosterPattern,
+                                onPosterClick = onPosterClick,
+                                onSectionViewAllClick = null,
+                                onPosterLongClick = watchedLongClick,
+                                onPosterRemove = null,
+                                onDisintegrated = {},
+                                onItemShown = requestWatchedPoster,
+                            )
+                            LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
+                                projection = watchedVerticalProjection,
+                                columns = gridColumns,
+                                watchedKeys = watchedUiState.watchedKeys,
+                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                posterPattern = effectivePosterPattern,
+                                onPosterClick = onPosterClick,
+                                onPosterLongClick = watchedLongClick,
+                                onItemShown = requestWatchedPoster,
+                            )
+                        }
+                    }
+                }
             } else if (sourceMode == LibraryViewMode.Servers) {
                 serverLibraryContent(
                     shelves = serverShelves,
@@ -900,6 +1091,11 @@ private fun LibrarySourceSwitch(
             label = stringResource(Res.string.library_source_saved),
             selected = selectedMode == LibraryViewMode.Saved,
             onClick = { onModeSelected(LibraryViewMode.Saved) },
+        )
+        LibraryChip(
+            label = stringResource(Res.string.library_filter_watched),
+            selected = selectedMode == LibraryViewMode.Watched,
+            onClick = { onModeSelected(LibraryViewMode.Watched) },
         )
         LibraryChip(
             label = stringResource(Res.string.library_source_cloud),
@@ -1393,6 +1589,7 @@ private fun CloudLibrarySkeletonRow(
 
 private enum class LibraryViewMode {
     Saved,
+    Watched,
     Cloud,
     Servers,
 }
@@ -1411,6 +1608,7 @@ private fun LazyListScope.librarySections(
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
     onPosterRemove: ((LibraryItem, LibrarySection?) -> Unit)?,
     onDisintegrated: (String) -> Unit,
+    onItemShown: ((LibraryItem) -> Unit)? = null,
 ) {
     items(
         items = displaySections,
@@ -1432,6 +1630,9 @@ private fun LazyListScope.librarySections(
             animatePlacement = true,
         ) { entry ->
             val item = entry.item
+            if (onItemShown != null) {
+                LaunchedEffect(item.type, item.id) { onItemShown(item) }
+            }
             val posterItem = remember(item, posterPattern) {
                 item.toMetaPreview().let {
                     if (posterPattern.isNotBlank()) it.withCustomPosterUrl(posterPattern) else it
@@ -1465,6 +1666,22 @@ private fun LazyListScope.librarySections(
 }
 
 private const val LIBRARY_SECTION_PREVIEW_LIMIT = 18
+
+/** Every item of [this] as one row: Watched rows have no "View all" page to send the rest to. */
+private fun LibrarySection.toFullDisplaySection(): LibraryDisplaySection =
+    LibraryDisplaySection(
+        source = this,
+        type = type,
+        displayTitle = displayTitle,
+        previewEntries = items.map { item ->
+            LibraryDisplayEntry(
+                globalKey = librarySectionItemKey(type, item),
+                item = item,
+                section = this,
+                exiting = false,
+            )
+        },
+    )
 
 private data class LibraryDisplayEntry(
     val globalKey: String,

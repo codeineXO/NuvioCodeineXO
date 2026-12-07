@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import com.nuvio.app.isDesktop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -51,6 +52,8 @@ import nuvio.composeapp.generated.resources.library_sort_title_desc
 import nuvio.composeapp.generated.resources.library_sort_provider_order
 import nuvio.composeapp.generated.resources.library_sort_released_asc
 import nuvio.composeapp.generated.resources.library_sort_released_desc
+import nuvio.composeapp.generated.resources.xo_library_sort_watched_asc
+import nuvio.composeapp.generated.resources.xo_library_sort_watched_desc
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -67,6 +70,7 @@ internal fun LibrarySavedControls(
     onWatchedFilterSelected: (LibraryWatchedFilter) -> Unit,
     onSortSelected: (LibrarySortOption) -> Unit,
     modifier: Modifier = Modifier,
+    watchedView: Boolean = false,
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
@@ -128,10 +132,10 @@ internal fun LibrarySavedControls(
                 NuvioDropdownChip(
                     useGlass = isDesktop,
                     title = stringResource(Res.string.library_filter_sort),
-                    label = librarySortOptionLabel(sortOption),
+                    label = librarySortOptionLabel(sortOption, watchedView),
                     selectedKey = sortOption.name,
                     options = sortOptions.map { option ->
-                        NuvioDropdownOption(key = option.name, label = librarySortOptionLabel(option))
+                        NuvioDropdownOption(key = option.name, label = librarySortOptionLabel(option, watchedView))
                     },
                     enabled = sortOptions.size > 1,
                     onSelected = { option ->
@@ -174,23 +178,25 @@ internal fun LibrarySavedControls(
                             )
                         }
                     }
-                    val watchedTitle = stringResource(Res.string.library_filter_watched)
-                    Box(propagateMinConstraints = true) {
-                        NuvioDropdownChip(
-                            useGlass = isDesktop,
-                            title = watchedTitle,
-                            label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
-                            selectedKey = watchedFilter.name,
-                            options = LibraryWatchedFilter.entries.map { filter ->
-                                NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
-                            },
-                            onSelected = { option ->
-                                LibraryWatchedFilter.entries
-                                    .firstOrNull { it.name == option.key }
-                                    ?.let(onWatchedFilterSelected)
-                            },
-                            fillWidth = true,
-                        )
+                    if (!watchedView) {
+                        val watchedTitle = stringResource(Res.string.library_filter_watched)
+                        Box(propagateMinConstraints = true) {
+                            NuvioDropdownChip(
+                                useGlass = isDesktop,
+                                title = watchedTitle,
+                                label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
+                                selectedKey = watchedFilter.name,
+                                options = LibraryWatchedFilter.entries.map { filter ->
+                                    NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
+                                },
+                                onSelected = { option ->
+                                    LibraryWatchedFilter.entries
+                                        .firstOrNull { it.name == option.key }
+                                        ?.let(onWatchedFilterSelected)
+                                },
+                                fillWidth = true,
+                            )
+                        }
                     }
                 }
             }
@@ -207,6 +213,7 @@ internal fun LazyListScope.libraryVerticalContent(
     onPosterClick: ((LibraryItem) -> Unit)?,
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
     onPosterRemove: ((LibraryItem, LibrarySection?) -> Unit)? = null,
+    onItemShown: ((LibraryItem) -> Unit)? = null,
 ) {
     items(
         items = projection.entries.chunked(columns),
@@ -214,6 +221,9 @@ internal fun LazyListScope.libraryVerticalContent(
             rowEntries.libraryGridRowKey()
         },
     ) { rowEntries ->
+        if (onItemShown != null) {
+            LaunchedEffect(rowEntries) { rowEntries.forEach { entry -> onItemShown(entry.item) } }
+        }
         val resolvedItems = remember(rowEntries, posterPattern) {
             rowEntries.map { entry ->
                 entry.item.toMetaPreview().let {
@@ -272,15 +282,19 @@ internal fun LazyItemScope.libraryContentTransitionModifier(): Modifier =
     ).padding(if (isDesktop) PosterGlowOutset else 0.dp)
 
 @Composable
-private fun librarySortOptionLabel(option: LibrarySortOption): String =
-    when (option) {
-        LibrarySortOption.DEFAULT -> stringResource(Res.string.library_sort_provider_order)
-        LibrarySortOption.ADDED_DESC -> stringResource(Res.string.library_sort_added_desc)
-        LibrarySortOption.ADDED_ASC -> stringResource(Res.string.library_sort_added_asc)
-        LibrarySortOption.RELEASED_DESC -> stringResource(Res.string.library_sort_released_desc)
-        LibrarySortOption.RELEASED_ASC -> stringResource(Res.string.library_sort_released_asc)
-        LibrarySortOption.TITLE_ASC -> stringResource(Res.string.library_sort_title_asc)
-        LibrarySortOption.TITLE_DESC -> stringResource(Res.string.library_sort_title_desc)
+private fun librarySortOptionLabel(option: LibrarySortOption, watchedView: Boolean = false): String =
+    when {
+        watchedView && option == LibrarySortOption.ADDED_DESC -> stringResource(Res.string.xo_library_sort_watched_desc)
+        watchedView && option == LibrarySortOption.ADDED_ASC -> stringResource(Res.string.xo_library_sort_watched_asc)
+        else -> when (option) {
+            LibrarySortOption.DEFAULT -> stringResource(Res.string.library_sort_provider_order)
+            LibrarySortOption.ADDED_DESC -> stringResource(Res.string.library_sort_added_desc)
+            LibrarySortOption.ADDED_ASC -> stringResource(Res.string.library_sort_added_asc)
+            LibrarySortOption.RELEASED_DESC -> stringResource(Res.string.library_sort_released_desc)
+            LibrarySortOption.RELEASED_ASC -> stringResource(Res.string.library_sort_released_asc)
+            LibrarySortOption.TITLE_ASC -> stringResource(Res.string.library_sort_title_asc)
+            LibrarySortOption.TITLE_DESC -> stringResource(Res.string.library_sort_title_desc)
+        }
     }
 
 private fun libraryFacetOptions(
