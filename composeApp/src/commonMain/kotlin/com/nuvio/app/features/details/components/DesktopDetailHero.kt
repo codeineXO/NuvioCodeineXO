@@ -28,8 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Shuffle
@@ -425,9 +425,9 @@ fun DesktopDetailHero(
                             stringResource(Res.string.hero_add_to_library)
                         },
                         icon = if (isSaved) {
-                            Icons.Default.Check
+                            Icons.Default.Bookmark
                         } else {
-                            Icons.Default.Add
+                            Icons.Default.BookmarkBorder
                         },
                         isActive = isSaved,
                         onClick = onSaveClick,

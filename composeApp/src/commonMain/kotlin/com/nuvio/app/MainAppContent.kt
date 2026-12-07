@@ -28,7 +28,7 @@ import com.nuvio.app.features.player.PlaybackLoadingCoverHost
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.InAppPlayerManager
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -2439,7 +2439,7 @@ internal fun MainAppContent(
                     (posterActionTarget.libraryItem != null || !isRemoteLibrarySource)
                 listOf(
                     ActionMenuAction(
-                        icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Add,
+                        icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Bookmark,
                         label = if (isSaved) {
                             stringResource(Res.string.hero_remove_from_library)
                         } else {
