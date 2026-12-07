@@ -538,6 +538,19 @@ fun NuvioPosterCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            // The title stands in for the artwork until it has loaded, and if it never does.
+            var artworkLoaded by remember(imageUrl, fallbackImageUrl) { mutableStateOf(false) }
+            if (imageUrl == null || !artworkLoaded) {
+                Text(
+                    text = title,
+                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s14),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.colors.textMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (imageUrl != null) {
                 val platformContext = coil3.compose.LocalPlatformContext.current
                 val hasFallback = !fallbackImageUrl.isNullOrBlank() && fallbackImageUrl != imageUrl
@@ -559,17 +572,10 @@ fun NuvioPosterCard(
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
                     desktopAnimation = posterCardStyle.animatedArtworkMode.toDesktopAnimation(),
-                    onSuccess = { result -> glow?.painter = result.painter },
-                )
-            } else {
-                Text(
-                    text = title,
-                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s14),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.colors.textMuted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                    onSuccess = { result ->
+                        artworkLoaded = true
+                        glow?.painter = result.painter
+                    },
                 )
             }
 
