@@ -1,7 +1,11 @@
 package com.nuvio.app.core.ui
 
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -41,6 +45,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -512,6 +517,7 @@ fun NuvioPosterCard(
     )
     val shouldShowTitleBelow = showTitleBelow && !posterCardStyle.hideLabelsEnabled
     val shouldShowDetailLine = !detailLine.isNullOrBlank() && !posterCardStyle.hideYearEnabled
+    val removeHover = remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -539,7 +545,8 @@ fun NuvioPosterCard(
                     zoomImageUrl = imageUrl,
                     zoomCornerRadius = posterCardStyle.cornerRadiusDp.dp,
                     hoverScaleEnabled = false,
-                ),
+                )
+                .then(if (onRemove != null) Modifier.trackPointerInside(removeHover) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             // The title stands in for the artwork until it has loaded, and if it never does. It waits a moment
@@ -639,6 +646,7 @@ fun NuvioPosterCard(
             if (onRemove != null) {
                 NuvioPosterRemoveButton(
                     onRemove = onRemove,
+                    visible = removeHover.posterRemoveHover(),
                     modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
                 )
             }
@@ -953,13 +961,36 @@ internal fun Modifier.desktopPosterHoverScale(
         .trackPointerInside(pointerInside)
 }
 
+/** Mouse hover only (not keyboard focus), so a card's remove cross stays hidden until pointed at. */
+@Composable
+internal fun MutableState<Boolean>.posterRemoveHover(): Boolean {
+    val hovered by remotePointerHover().settledPointerHover()
+    return hovered
+}
+
+internal val PosterRemoveFadeIn = fadeIn(tween(150))
+internal val PosterRemoveFadeOut = fadeOut(tween(150))
+
 @Composable
 internal fun NuvioPosterRemoveButton(
     onRemove: () -> Unit,
+    visible: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = PosterRemoveFadeIn,
+        exit = PosterRemoveFadeOut,
+    ) {
+        NuvioPosterRemoveButtonContent(onRemove)
+    }
+}
+
+@Composable
+private fun NuvioPosterRemoveButtonContent(onRemove: () -> Unit) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .size(22.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.70f))

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.nuvio.app.core.ui.RemotePosterItem
 import com.nuvio.app.features.home.stableKey
@@ -36,6 +37,8 @@ import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
 import com.nuvio.app.features.library.rememberIsInLibrary
 import com.nuvio.app.core.ui.NuvioPosterRemoveButton
+import com.nuvio.app.core.ui.posterRemoveHover
+import com.nuvio.app.core.ui.trackPointerInside
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.skeleton
 import com.nuvio.app.core.ui.desktopPosterHoverScale
@@ -145,6 +148,7 @@ private fun PosterGridTile(
     val glow = if (isDesktop && posterCardStyle.glowEnabled && item.poster != null) {
         rememberPosterGlowState(glowArtworkKey)
     } else null
+    val removeHover = remember { mutableStateOf(false) }
     HomePosterHoverPreview(
         item = item,
         onClick = onClick,
@@ -177,7 +181,8 @@ private fun PosterGridTile(
                         zoomImageUrl = item.poster,
                         zoomCornerRadius = cornerRadiusDp.dp,
                         hoverScaleEnabled = false,
-                    ),
+                    )
+                    .then(if (onRemove != null) Modifier.trackPointerInside(removeHover) else Modifier),
             ) {
                 if (item.poster != null) {
                     val platformContext = coil3.compose.LocalPlatformContext.current
@@ -219,6 +224,7 @@ private fun PosterGridTile(
                 if (onRemove != null) {
                     NuvioPosterRemoveButton(
                         onRemove = onRemove,
+                        visible = removeHover.posterRemoveHover(),
                         modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
                     )
                 }

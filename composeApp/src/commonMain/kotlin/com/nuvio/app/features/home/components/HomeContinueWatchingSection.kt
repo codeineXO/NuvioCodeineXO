@@ -31,7 +31,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.nuvio.app.features.shuffle.ShuffleBadge
 import com.nuvio.app.features.anime.EpisodeFillerMarker
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.nuvio.app.core.ui.PosterRemoveFadeIn
+import com.nuvio.app.core.ui.PosterRemoveFadeOut
+import com.nuvio.app.core.ui.posterRemoveHover
+import com.nuvio.app.core.ui.trackPointerInside
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -415,15 +424,21 @@ internal fun ContinueWatchingTile(
     } else {
         persistentHeroTarget(item.toPersistentHeroPreview())
     }
-    when (style) {
-        ContinueWatchingSectionStyle.Card ->
-            ContinueWatchingCard(item, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, heroTarget)
-        ContinueWatchingSectionStyle.Wide ->
-            ContinueWatchingWideCard(item, layout, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, heroTarget)
-        ContinueWatchingSectionStyle.Poster ->
-            ContinueWatchingPosterCard(item, layout, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, heroTarget)
+    val removeHover = remember { mutableStateOf(false) }
+    val tileModifier = if (onRemove != null) heroTarget.trackPointerInside(removeHover) else heroTarget
+    CompositionLocalProvider(LocalContinueWatchingRemoveHover provides removeHover) {
+        when (style) {
+            ContinueWatchingSectionStyle.Card ->
+                ContinueWatchingCard(item, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, tileModifier)
+            ContinueWatchingSectionStyle.Wide ->
+                ContinueWatchingWideCard(item, layout, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, tileModifier)
+            ContinueWatchingSectionStyle.Poster ->
+                ContinueWatchingPosterCard(item, layout, useEpisodeThumbnails, blurNextUp, onClick, onLongClick, onRemove, tileModifier)
+        }
     }
 }
+
+private val LocalContinueWatchingRemoveHover = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
 @Composable
 private fun ContinueWatchingTopStartControls(
@@ -432,13 +447,17 @@ private fun ContinueWatchingTopStartControls(
     modifier: Modifier = Modifier,
 ) {
     if (!showShuffle && onRemove == null) return
-    Row(
-        modifier = modifier.padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onRemove != null) ContinueWatchingRemoveButton(onRemove)
-        if (showShuffle) ShuffleBadge()
+    // Mouse hover swaps the shuffle badge for the remove cross in the same spot.
+    val hovered = LocalContinueWatchingRemoveHover.current?.posterRemoveHover() == true && onRemove != null
+    Box(modifier = modifier.padding(8.dp)) {
+        if (showShuffle) {
+            AnimatedVisibility(visible = !hovered, enter = PosterRemoveFadeIn, exit = PosterRemoveFadeOut) { ShuffleBadge() }
+        }
+        if (onRemove != null) {
+            AnimatedVisibility(visible = hovered, enter = PosterRemoveFadeIn, exit = PosterRemoveFadeOut) {
+                ContinueWatchingRemoveButton(onRemove)
+            }
+        }
     }
 }
 
