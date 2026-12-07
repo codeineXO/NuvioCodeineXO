@@ -101,6 +101,7 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     private const val rememberAudioDelayPerDeviceKey = "remember_audio_delay_per_device"
     private const val persistAudioAmplificationKey = "persist_audio_amplification"
     private const val audioAmplificationDbKey = "audio_amplification_db"
+    private const val maxVolumePercentKey = "max_volume_percent"
     private const val downmixEnabledKey = "downmix_enabled"
     private const val audioOutputChannelsKey = "audio_output_channels"
     private const val maintainOriginalAudioOnDownmixKey = "maintain_original_audio_on_downmix"
@@ -293,6 +294,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     actual fun savePersistAudioAmplification(enabled: Boolean) = saveBoolean(persistAudioAmplificationKey, enabled)
     actual fun loadAudioAmplificationDb(): Int? = loadInt(audioAmplificationDbKey)
     actual fun saveAudioAmplificationDb(db: Int) = saveInt(audioAmplificationDbKey, db)
+    actual fun loadMaxVolumePercent(): Int? = loadInt(maxVolumePercentKey)
+    actual fun saveMaxVolumePercent(percent: Int) = saveInt(maxVolumePercentKey, percent)
     actual fun loadDownmixEnabled(): Boolean? = loadBoolean(downmixEnabledKey)
     actual fun saveDownmixEnabled(enabled: Boolean) = saveBoolean(downmixEnabledKey, enabled)
     actual fun loadAudioOutputChannels(): String? = loadString(audioOutputChannelsKey)

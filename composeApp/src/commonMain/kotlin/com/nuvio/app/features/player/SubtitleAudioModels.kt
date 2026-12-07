@@ -70,6 +70,12 @@ const val AUDIO_DELAY_MAX_MS = 60_000
 const val AUDIO_DELAY_STEP_MS = 25
 const val AUDIO_AMPLIFICATION_MIN_DB = 0
 const val AUDIO_AMPLIFICATION_MAX_DB = 10
+
+val MAX_VOLUME_PERCENT_OPTIONS = listOf(100, 125, 150, 200)
+const val MAX_VOLUME_PERCENT_DEFAULT = 200
+
+fun normalizeMaxVolumePercent(percent: Int?): Int =
+    percent?.takeIf { it in MAX_VOLUME_PERCENT_OPTIONS } ?: MAX_VOLUME_PERCENT_DEFAULT
 /** Center channel level in the FFmpeg downmix, relative to the stream's own (or -3 dB). */
 const val CENTER_MIX_LEVEL_MIN_DB = -10
 const val CENTER_MIX_LEVEL_MAX_DB = 30

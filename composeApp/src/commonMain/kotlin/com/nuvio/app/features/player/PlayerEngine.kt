@@ -295,6 +295,7 @@ data class PlayerControlsState(
     val holdToSpeedEnabled: Boolean = true,
     val holdToSpeedValue: Float? = 2f,
     val volumeLevel: Float? = null,
+    val maxVolumeLevel: Float = 2f,
     val subtitlesLabel: String = "Subs",
     val audioLabel: String = "Audio",
     val sourcesLabel: String = "Sources",

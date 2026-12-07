@@ -90,6 +90,7 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
         )
         CodeineXOSection.Audio -> listOf(
             row("xo-audio-night-mode", Res.string.settings_playback_audio_night_mode, Res.string.settings_playback_audio_night_mode_desc),
+            row("xo-max-volume", Res.string.settings_playback_max_volume, Res.string.settings_playback_max_volume_description),
         )
         CodeineXOSection.Anime -> listOf(
             row("xo-anime-filler-detection", Res.string.xo_anime_filler_detection_title, Res.string.xo_anime_filler_detection_description),

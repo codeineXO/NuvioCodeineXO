@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings.codeinexo
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,7 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.player.AnimeUpscalerOption
+import com.nuvio.app.features.player.MAX_VOLUME_PERCENT_OPTIONS
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.VideoEnhancementsHardwareNote
 import com.nuvio.app.features.settings.AnimeUpscalerModeDialog
@@ -15,6 +19,7 @@ import com.nuvio.app.features.settings.AnimeUpscalerOptionDialog
 import com.nuvio.app.features.settings.HlsMaxResolutionSetting
 import com.nuvio.app.features.settings.LocalWindowsMpvConfigRow
 import com.nuvio.app.features.settings.ParallelConnectionsSetting
+import com.nuvio.app.features.settings.SettingsChoiceDialog
 import com.nuvio.app.features.settings.PlaybackBufferSetting
 import com.nuvio.app.features.settings.SettingsGroup
 import com.nuvio.app.features.settings.SettingsGroupDivider
@@ -121,6 +126,7 @@ internal fun AudioEnhancementSection(isTablet: Boolean) {
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    var showMaxVolumeDialog by remember { mutableStateOf(false) }
 
     SettingsSection(title = stringResource(CodeineXOSection.Audio.titleRes), isTablet = isTablet) {
         SettingsGroup(isTablet = isTablet) {
@@ -131,6 +137,34 @@ internal fun AudioEnhancementSection(isTablet: Boolean) {
                 isTablet = isTablet,
                 onCheckedChange = PlayerSettingsRepository::setAudioNightModeEnabled,
             )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_max_volume),
+                description = stringResource(Res.string.settings_playback_max_volume_description),
+                isTablet = isTablet,
+                trailingContent = {
+                    Text(
+                        text = "${playerSettings.maxVolumePercent}%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                    )
+                },
+                onClick = { showMaxVolumeDialog = true },
+            )
         }
+    }
+
+    if (showMaxVolumeDialog) {
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_playback_max_volume),
+            options = MAX_VOLUME_PERCENT_OPTIONS,
+            selected = playerSettings.maxVolumePercent,
+            label = { "$it%" },
+            onSelect = {
+                PlayerSettingsRepository.setMaxVolumePercent(it)
+                showMaxVolumeDialog = false
+            },
+            onDismiss = { showMaxVolumeDialog = false },
+        )
     }
 }

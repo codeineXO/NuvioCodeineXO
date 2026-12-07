@@ -1476,6 +1476,8 @@
     <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
     <string name="settings_playback_remember_audio_delay">Remember Audio Delay per Device</string>
     <string name="settings_playback_remember_audio_delay_description">Restore the audio delay set in the player whenever the same output plays again, such as the phone speaker, wired headphones or each Bluetooth device</string>
+    <string name="settings_playback_max_volume">Maximum Volume</string>
+    <string name="settings_playback_max_volume_description">Highest volume the player and trailers can reach. Values above 100% boost the audio.</string>
     <string name="settings_playback_downmix_section">Downmix</string>
     <string name="settings_playback_downmix">Enable Downmix</string>
     <string name="settings_playback_downmix_description">Mixes surround audio down to the number of channels below with the app’s FFmpeg decoder. Needs the Video decoder priority “Prefer app decoders (FFmpeg)”. Bluetooth output always gets a 2.0 downmix.</string>

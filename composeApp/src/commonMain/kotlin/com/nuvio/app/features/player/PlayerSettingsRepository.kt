@@ -69,6 +69,7 @@ data class PlayerSettingsUiState(
     val rememberAudioDelayPerDevice: Boolean = true,
     val persistAudioAmplification: Boolean = false,
     val audioAmplificationDb: Int = 0,
+    val maxVolumePercent: Int = MAX_VOLUME_PERCENT_DEFAULT,
     val downmixEnabled: Boolean = false,
     val audioOutputChannels: AudioOutputChannels = AudioOutputChannels.default,
     val maintainOriginalAudioOnDownmix: Boolean = true,
@@ -228,6 +229,7 @@ object PlayerSettingsRepository {
     private var rememberAudioDelayPerDevice = true
     private var persistAudioAmplification = false
     private var audioAmplificationDb = 0
+    private var maxVolumePercent = MAX_VOLUME_PERCENT_DEFAULT
     private var downmixEnabled = false
     private var audioOutputChannels = AudioOutputChannels.default
     private var maintainOriginalAudioOnDownmix = true
@@ -362,6 +364,7 @@ object PlayerSettingsRepository {
         rememberAudioDelayPerDevice = true
         persistAudioAmplification = false
         audioAmplificationDb = 0
+        maxVolumePercent = MAX_VOLUME_PERCENT_DEFAULT
         downmixEnabled = false
         audioOutputChannels = AudioOutputChannels.default
         maintainOriginalAudioOnDownmix = true
@@ -543,6 +546,7 @@ object PlayerSettingsRepository {
         persistAudioAmplification = PlayerSettingsStorage.loadPersistAudioAmplification() ?: false
         audioAmplificationDb = (PlayerSettingsStorage.loadAudioAmplificationDb() ?: 0)
             .coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
+        maxVolumePercent = normalizeMaxVolumePercent(PlayerSettingsStorage.loadMaxVolumePercent())
         downmixEnabled = PlayerSettingsStorage.loadDownmixEnabled() ?: false
         audioOutputChannels = AudioOutputChannels.fromSettingValue(PlayerSettingsStorage.loadAudioOutputChannels())
         maintainOriginalAudioOnDownmix = PlayerSettingsStorage.loadMaintainOriginalAudioOnDownmix() ?: true
@@ -1046,6 +1050,15 @@ object PlayerSettingsRepository {
         audioAmplificationDb = clamped
         publish()
         PlayerSettingsStorage.saveAudioAmplificationDb(clamped)
+    }
+
+    fun setMaxVolumePercent(percent: Int) {
+        ensureLoaded()
+        val normalized = normalizeMaxVolumePercent(percent)
+        if (maxVolumePercent == normalized) return
+        maxVolumePercent = normalized
+        publish()
+        PlayerSettingsStorage.saveMaxVolumePercent(normalized)
     }
 
     fun setDownmixEnabled(enabled: Boolean) {
@@ -1884,6 +1897,7 @@ object PlayerSettingsRepository {
             rememberAudioDelayPerDevice = rememberAudioDelayPerDevice,
             persistAudioAmplification = persistAudioAmplification,
             audioAmplificationDb = audioAmplificationDb,
+            maxVolumePercent = maxVolumePercent,
             downmixEnabled = downmixEnabled,
             audioOutputChannels = audioOutputChannels,
             maintainOriginalAudioOnDownmix = maintainOriginalAudioOnDownmix,

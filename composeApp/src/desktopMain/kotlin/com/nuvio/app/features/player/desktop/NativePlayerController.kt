@@ -318,7 +318,7 @@ internal class NativePlayerController(
     private var controlsState = PlayerControlsState()
     private var pictureInPictureActive = false
     @Volatile
-    private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
+    private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel(volumeLimit())
     private var pendingSubtitleDelayMs: Int? = null
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
@@ -863,11 +863,14 @@ internal class NativePlayerController(
             controlsState = state
             return
         }
+        val limit = volumeLimit()
         val stateWithVolume = state.copy(
+            maxVolumeLevel = limit,
             volumeLevel = resolveDesktopPlayerVolumeLevel(
                 requestedLevel = state.volumeLevel,
                 currentLevel = currentVolumeLevel,
                 rememberedLevel = rememberedVolumeLevel,
+                maxLevel = limit,
             ),
         )
         val stateWithEnhancements = stateWithVolume.copy(
@@ -886,6 +889,14 @@ internal class NativePlayerController(
             svpAvailable = runCatching { NativePlayerBridge.isSvpAvailable() }.getOrDefault(false),
             mediaContentType = mediaContentType,
         )
+        if (currentVolumeLevel > limit) {
+            // Max volume was lowered: clamp the live and remembered level down.
+            NativePlayerBridge.setVolume(current, limit)
+            if (rememberedVolumeLevel > limit) {
+                rememberedVolumeLevel = limit
+                DesktopPlayerVolumeStorage.saveVolumeLevel(limit)
+            }
+        }
         currentVolumeLevel = stateWithEnhancements.volumeLevel ?: currentVolumeLevel
         controlsState = stateWithEnhancements
         RemotePlayerLink.publish(this, stateWithEnhancements)
@@ -1775,6 +1786,9 @@ internal class NativePlayerController(
         DesktopPlayerPictureInPicture.toggle()
     }
 
+    private fun volumeLimit(): Float =
+        desktopPlayerVolumeLimit(PlayerSettingsRepository.uiState.value.maxVolumePercent)
+
     override fun adjustVolumeBy(deltaFraction: Float): Boolean {
         adjustFallbackVolume(deltaFraction * 100f)
         return true
@@ -1788,8 +1802,9 @@ internal class NativePlayerController(
                 requestedLevel = null,
                 currentLevel = currentVolumeLevel,
                 rememberedLevel = rememberedVolumeLevel,
+                maxLevel = volumeLimit(),
             )
-            val nextLevel = (currentLevel + (delta / 100f)).coerceDesktopPlayerVolumeLevel()
+            val nextLevel = (currentLevel + (delta / 100f)).coerceDesktopPlayerVolumeLevel(volumeLimit())
             setFallbackVolume(nextLevel)
         }
     }
@@ -1798,7 +1813,7 @@ internal class NativePlayerController(
     private fun setFallbackVolume(level: Float) {
         val current = handle
         if (current != 0L) {
-            val nextLevel = level.coerceDesktopPlayerVolumeLevel()
+            val nextLevel = level.coerceDesktopPlayerVolumeLevel(volumeLimit())
             rememberedVolumeLevel = nextLevel
             currentVolumeLevel = nextLevel
             log.d { "setVolume level=$nextLevel handle=$current" }
@@ -1813,7 +1828,7 @@ internal class NativePlayerController(
     private fun setTemporaryVolume(level: Float) {
         val current = handle
         if (current != 0L) {
-            val nextLevel = level.coerceDesktopPlayerVolumeLevel()
+            val nextLevel = level.coerceDesktopPlayerVolumeLevel(volumeLimit())
             currentVolumeLevel = nextLevel
             NativePlayerBridge.setVolume(current, nextLevel)
             controlsState = controlsState.copy(volumeLevel = nextLevel)
@@ -1825,7 +1840,11 @@ internal class NativePlayerController(
     private fun applyRememberedVolume() {
         val current = handle
         if (current == 0L) return
-        val level = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
+        val level = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel(volumeLimit())
+        if (level != rememberedVolumeLevel) {
+            rememberedVolumeLevel = level
+            DesktopPlayerVolumeStorage.saveVolumeLevel(level)
+        }
         currentVolumeLevel = level
         NativePlayerBridge.setVolume(current, level)
         controlsState = controlsState.copy(volumeLevel = level)
@@ -3154,6 +3173,8 @@ internal fun PlayerControlsState.toControlsJson(
         appendJsonField("isFullscreen", isFullscreen)
         append(',')
         appendJsonVolumeLevel("volumeLevel", volumeLevel)
+        append(',')
+        appendJsonVolumeLevel("maxVolumeLevel", maxVolumeLevel)
         append(',')
         appendJsonField("subtitlesLabel", subtitlesLabel)
         append(',')

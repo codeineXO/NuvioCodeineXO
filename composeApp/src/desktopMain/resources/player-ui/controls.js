@@ -401,6 +401,7 @@ let state = {
   holdToSpeedValue: 2.0,
   isFullscreen: false,
   volumeLevel: null,
+  maxVolumeLevel: 2,
   subtitlesLabel: "Subs",
   audioLabel: "Audio",
   sourcesLabel: "Sources",
@@ -899,10 +900,15 @@ const settingToastLabel = command => {
   return "";
 };
 
-const maxVolumeLevel = 2;
+const absoluteMaxVolumeLevel = 2;
+// User-configurable ceiling (Settings > Audio > Maximum Volume), sent with the controls state.
+const maxVolumeLevel = () => {
+  const limit = Number(state.maxVolumeLevel);
+  return Number.isFinite(limit) && limit > 0 ? Math.min(absoluteMaxVolumeLevel, limit) : absoluteMaxVolumeLevel;
+};
 const volumeStepLevel = 0.05;
 
-const clampVolumeLevel = level => Math.max(0, Math.min(maxVolumeLevel, level));
+const clampVolumeLevel = level => Math.max(0, Math.min(maxVolumeLevel(), level));
 
 const volumeToastLabel = (fallbackDelta = 0) => {
   const volumeLevel = state.volumeLevel;
@@ -920,7 +926,8 @@ const syncVolumeControl = () => {
   const hasLevel = typeof volumeLevel === "number" && Number.isFinite(volumeLevel);
   const clampedLevel = hasLevel ? clampVolumeLevel(volumeLevel) : 1;
   const percent = Math.round(clampedLevel * 100);
-  const sliderPosition = Math.round((clampedLevel / maxVolumeLevel) * 100);
+  const sliderMax = String(Math.round(maxVolumeLevel() * 100));
+  const sliderPosition = Math.round((clampedLevel / maxVolumeLevel()) * 100);
   const mutedStr = state.mutedLabel || "";
   const volumeFormat = state.volumeLevelLabelFormat || "";
   const label = percent === 0 ? mutedStr : volumeFormat.replace("%s", `${percent}%`).replace("%1$s", `${percent}%`);
@@ -929,6 +936,7 @@ const syncVolumeControl = () => {
 
   if (volumeControl && volumeSlider && volumeIcon) {
     volumeControl.style.setProperty("--volume-position", `${sliderPosition}%`);
+    if (volumeSlider.max !== sliderMax) volumeSlider.max = sliderMax;
     volumeSlider.value = String(percent);
     volumeSlider.setAttribute("aria-label", label);
     volumeSlider.setAttribute("aria-valuetext", percent > 100 ? `${percent}%, boosted` : `${percent}%`);
@@ -940,6 +948,7 @@ const syncVolumeControl = () => {
 
   if (codeineVolumeControl && codeineVolumeSlider && codeineVolumeIcon) {
     codeineVolumeControl.style.setProperty("--volume-position", `${sliderPosition}%`);
+    if (codeineVolumeSlider.max !== sliderMax) codeineVolumeSlider.max = sliderMax;
     codeineVolumeSlider.value = String(percent);
     codeineVolumeSlider.setAttribute("aria-label", label);
     codeineVolumeSlider.setAttribute("aria-valuetext", percent > 100 ? `${percent}%, boosted` : `${percent}%`);
@@ -5814,7 +5823,7 @@ const sendKeyboardVolume = (delta, stepLevel = shortcutVolumeStepLevel()) => {
   const currentLevel = typeof state.volumeLevel === "number" && Number.isFinite(state.volumeLevel)
     ? state.volumeLevel
     : 1;
-  if (delta > 0 && currentLevel >= maxVolumeLevel) {
+  if (delta > 0 && currentLevel >= maxVolumeLevel()) {
     showPlayerToast(volumeToastLabel(delta));
     return;
   }
@@ -7332,7 +7341,7 @@ window.addEventListener("resize", refreshSeekHover);
 volumeSlider.addEventListener("input", event => {
   if (event && !event.isTrusted) return;
   noteChromeActivity();
-  const percent = Math.max(0, Math.min(maxVolumeLevel * 100, Number(volumeSlider.value) || 0));
+  const percent = Math.max(0, Math.min(maxVolumeLevel() * 100, Number(volumeSlider.value) || 0));
   const nextLevel = percent / 100;
   state.volumeLevel = nextLevel;
   if (nextLevel > 0) {
@@ -7374,7 +7383,7 @@ if (codeineVolumeSlider) {
   codeineVolumeSlider.addEventListener("input", event => {
     if (event && !event.isTrusted) return;
     noteChromeActivity();
-    const percent = Math.max(0, Math.min(maxVolumeLevel * 100, Number(codeineVolumeSlider.value) || 0));
+    const percent = Math.max(0, Math.min(maxVolumeLevel() * 100, Number(codeineVolumeSlider.value) || 0));
     const nextLevel = percent / 100;
     state.volumeLevel = nextLevel;
     if (nextLevel > 0) {
