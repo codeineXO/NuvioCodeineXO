@@ -44,6 +44,8 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
             row("xo-poster-gutter-size", Res.string.settings_poster_gutter_size, isVisible = desktopOnly),
             row("xo-hide-labels", Res.string.settings_poster_hide_labels),
             row("xo-hide-year", Res.string.settings_poster_hide_year),
+            row("xo-show-watched-badge", Res.string.settings_poster_show_watched_badge),
+            row("xo-show-library-badge", Res.string.settings_poster_show_library_badge),
             row("xo-always-animate-collections", Res.string.settings_homescreen_always_animate_collections),
             row("xo-hero-ken-burns", Res.string.settings_hero_ken_burns, Res.string.settings_hero_ken_burns_description),
             row("xo-watched-titles", Res.string.settings_watched_titles, Res.string.settings_watched_titles_description),

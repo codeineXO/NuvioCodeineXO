@@ -26,6 +26,8 @@ private val PosterLocalFields = setOf(
     "titleDisplayMode",
     "hideYearEnabled",
     "heroKenBurnsOptIn",
+    "showWatchedBadge",
+    "showLibraryBadge",
 )
 
 // Unblur-on-hover toggles are per-machine too; keys are the stored JSON names.
@@ -121,6 +123,8 @@ internal fun posterSettingsSyncState(state: PosterCardStyleUiState, desktop: Boo
         titleDisplayMode = TitleDisplayMode.Logo,
         hideYearEnabled = false,
         heroKenBurnsEnabled = false,
+        showWatchedBadge = true,
+        showLibraryBadge = true,
     )
 
 internal fun metaSettingsSyncState(state: MetaScreenSettingsUiState, desktop: Boolean = isDesktop): MetaScreenSettingsUiState =

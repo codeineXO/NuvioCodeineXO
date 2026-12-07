@@ -915,6 +915,10 @@
     <string name="settings_poster_hide_labels_description">Hide both titles and release years under posters</string>
     <string name="settings_poster_hide_year">Hide release year</string>
     <string name="settings_poster_hide_year_description">Hide the release year displayed under poster titles</string>
+    <string name="settings_poster_show_watched_badge">Show watched badge</string>
+    <string name="settings_poster_show_watched_badge_description">Show a checkmark on posters you have watched</string>
+    <string name="settings_poster_show_library_badge">Show library badge</string>
+    <string name="settings_poster_show_library_badge_description">Show a bookmark on posters saved to your library</string>
     <string name="settings_hero_ken_burns">Ken Burns effect</string>
     <string name="settings_hero_ken_burns_description">Slowly zoom the persistent hero backdrop. Uses more GPU</string>
     <string name="settings_watched_titles">Watched titles</string>

@@ -82,7 +82,10 @@ fun NuvioLibraryBadge(
     }
 }
 
-/** Top-end poster marker: watched badge wins; otherwise a library badge when saved. */
+/**
+ * Top-end poster marker: watched badge wins; otherwise a library badge when saved.
+ * Each badge can be opted out in CodeineXO settings; a hidden watched badge falls through to the library badge.
+ */
 @Composable
 fun BoxScope.NuvioPosterWatchedOverlay(
     isWatched: Boolean,
@@ -90,15 +93,18 @@ fun BoxScope.NuvioPosterWatchedOverlay(
     isInLibrary: Boolean = false,
     padding: Dp = NuvioTokens.Space.s6,
 ) {
+    val style = rememberPosterCardStyleUiState()
+    val showWatched = isWatched && style.showWatchedBadge
+    val showLibrary = isInLibrary && style.showLibraryBadge && !showWatched
     val badgeModifier = modifier
         .align(Alignment.TopEnd)
         .padding(padding)
     NuvioAnimatedWatchedBadge(
-        isVisible = isWatched,
+        isVisible = showWatched,
         modifier = badgeModifier,
     )
     AnimatedVisibility(
-        visible = isInLibrary && !isWatched,
+        visible = showLibrary,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = badgeModifier,

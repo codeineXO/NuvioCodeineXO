@@ -159,6 +159,22 @@ internal fun HomePostersSection(isTablet: Boolean) {
             )
             SettingsGroupDivider(isTablet = isTablet)
             SettingsSwitchRow(
+                title = stringResource(Res.string.settings_poster_show_watched_badge),
+                description = stringResource(Res.string.settings_poster_show_watched_badge_description),
+                checked = posterCardStyle.showWatchedBadge,
+                isTablet = isTablet,
+                onCheckedChange = PosterCardStyleRepository::setShowWatchedBadge,
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_poster_show_library_badge),
+                description = stringResource(Res.string.settings_poster_show_library_badge_description),
+                checked = posterCardStyle.showLibraryBadge,
+                isTablet = isTablet,
+                onCheckedChange = PosterCardStyleRepository::setShowLibraryBadge,
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
                 title = stringResource(Res.string.settings_homescreen_always_animate_collections),
                 description = stringResource(Res.string.settings_homescreen_always_animate_collections_description),
                 checked = homeCatalogSettings.alwaysAnimateCollectionCards,

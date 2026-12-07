@@ -71,6 +71,8 @@ private data class StoredPosterCardStylePreferences(
     @SerialName("heroKenBurnsOptIn")
     val heroKenBurnsEnabled: Boolean = false,
     val watchedTitlesMode: String = WatchedTitlesMode.Off.name,
+    val showWatchedBadge: Boolean = true,
+    val showLibraryBadge: Boolean = true,
 )
 
 data class PosterCardStyleUiState(
@@ -93,6 +95,8 @@ data class PosterCardStyleUiState(
     val titleDisplayMode: TitleDisplayMode = TitleDisplayMode.Logo,
     val heroKenBurnsEnabled: Boolean = false,
     val watchedTitlesMode: WatchedTitlesMode = WatchedTitlesMode.Off,
+    val showWatchedBadge: Boolean = true,
+    val showLibraryBadge: Boolean = true,
 )
 
 object PosterCardStyleRepository {
@@ -258,6 +262,20 @@ object PosterCardStyleRepository {
         persist()
     }
 
+    fun setShowWatchedBadge(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.showWatchedBadge == enabled) return
+        _uiState.value = _uiState.value.copy(showWatchedBadge = enabled)
+        persist()
+    }
+
+    fun setShowLibraryBadge(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.showLibraryBadge == enabled) return
+        _uiState.value = _uiState.value.copy(showLibraryBadge = enabled)
+        persist()
+    }
+
     fun resetToDefaults() {
         ensureLoaded()
         val defaults = PosterCardStyleUiState(
@@ -325,6 +343,8 @@ object PosterCardStyleRepository {
                 watchedTitlesMode = WatchedTitlesMode.entries
                     .firstOrNull { it.name == stored.watchedTitlesMode }
                     ?: WatchedTitlesMode.Off,
+                showWatchedBadge = stored.showWatchedBadge,
+                showLibraryBadge = stored.showLibraryBadge,
             )
         } else {
             PosterCardStyleUiState()
@@ -354,6 +374,8 @@ object PosterCardStyleRepository {
                     titleDisplayMode = _uiState.value.titleDisplayMode.name,
                     heroKenBurnsEnabled = _uiState.value.heroKenBurnsEnabled,
                     watchedTitlesMode = _uiState.value.watchedTitlesMode.name,
+                    showWatchedBadge = _uiState.value.showWatchedBadge,
+                    showLibraryBadge = _uiState.value.showLibraryBadge,
                 ),
             ),
         )
