@@ -3391,16 +3391,20 @@ const subtitleSyncStatusIcons = {
 };
 
 const renderSubtitleSyncStatus = () => {
-  // CodeineXO shows the status inside its subtitle drawer; the official UI keeps it on the modal layer.
-  const syncStatusHost = root.classList.contains("ui-codeinexo")
-    ? subtitleModal.querySelector(".subtitle-rail-panel")
-    : subtitleModal;
+  // CodeineXO docks the status at the foot of the Languages rail (so the track column keeps its full height);
+  // the official UI keeps it on the modal layer.
+  const codeine = root.classList.contains("ui-codeinexo");
+  const syncStatusHost = codeine ? subtitleModal.querySelector(".subtitle-language-rail") : subtitleModal;
   if (syncStatusHost && subtitleSyncStatus.parentElement !== syncStatusHost) syncStatusHost.appendChild(subtitleSyncStatus);
   const syncState = state.subtitleSyncState || "";
+  const titleText = state.subtitleSyncStatusTitle || "Auto sync status";
+  const labelText = state.subtitleSyncStateLabel || "";
   subtitleSyncStatus.hidden = !syncState;
   subtitleModal.classList.toggle("has-sync-status", Boolean(syncState));
   subtitleSyncStatus.dataset.state = syncState;
   subtitleSyncStatus.textContent = "";
+  // The CodeineXO card is one line per row and may ellipsize; the tooltip carries the full text.
+  subtitleSyncStatus.title = codeine && syncState ? `${titleText}: ${labelText}` : "";
   if (!syncState) return;
   const icon = document.createElement("span");
   icon.className = "subtitle-sync-status-icon";
@@ -3409,10 +3413,10 @@ const renderSubtitleSyncStatus = () => {
   text.className = "subtitle-sync-status-text";
   const title = document.createElement("span");
   title.className = "subtitle-sync-status-title";
-  title.textContent = state.subtitleSyncStatusTitle || "Auto sync status";
+  title.textContent = titleText;
   const label = document.createElement("span");
   label.className = "subtitle-sync-status-label";
-  label.textContent = state.subtitleSyncStateLabel || "";
+  label.textContent = labelText;
   text.append(title, label);
   subtitleSyncStatus.append(icon, text);
 };
@@ -6482,8 +6486,7 @@ if (subtitleTabCustomizationBtn) {
     event.stopPropagation();
     setSubtitleTab("customization");
   });
-}
-const handleSubtitleImportClick = event => {
+}const handleSubtitleImportClick = event => {
   event.stopPropagation();
   send("importSubtitle", 0);
 };

@@ -2298,17 +2298,22 @@
   background: var(--cx-chip-bg);
 }
 
-/* Auto-sync status: inside the subtitle drawer, below the rails (moved there by renderSubtitleSyncStatus). */
+/* Auto-sync status: docked at the foot of the Languages rail (moved there by renderSubtitleSyncStatus),
+   so only the language list yields height and the subtitle track column stays full-height.
+   Icon + title on the first row, the state label on its own full-width row, each kept to one line. */
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status {
   position: static;
   flex: 0 0 auto;
-  /* Same width as the Languages column, left-aligned under it. */
-  align-self: flex-start;
+  align-self: stretch;
   box-sizing: border-box;
-  width: var(--cx-subtitle-language-col);
-  margin-top: 10px;
-  padding: 10px 12px;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+  width: auto;
+  margin-top: 8px;
+  padding: 8px 6px;
   border-radius: var(--cx-card-radius);
   background: var(--cx-card-bg);
 }
@@ -2316,23 +2321,30 @@
   display: none;
 }
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status-icon {
-  width: 28px;
-  height: 28px;
-}
-.player.ui-codeinexo #subtitleModal .subtitle-sync-status-icon svg {
   width: 18px;
   height: 18px;
 }
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-icon svg {
+  width: 12px;
+  height: 12px;
+}
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status-text {
+  display: contents;
+}
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-title,
+.player.ui-codeinexo #subtitleModal .subtitle-sync-status-label {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status-title {
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 14px;
   font-weight: 600;
 }
 .player.ui-codeinexo #subtitleModal .subtitle-sync-status-label {
-  font-size: 14px;
-  line-height: 20px;
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 16px;
 }
