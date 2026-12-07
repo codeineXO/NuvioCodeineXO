@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.player.AnimeUpscalerOption
 import com.nuvio.app.features.player.MAX_VOLUME_PERCENT_OPTIONS
+import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.VideoEnhancementsHardwareNote
 import com.nuvio.app.features.settings.AnimeUpscalerModeDialog
@@ -25,8 +26,8 @@ import com.nuvio.app.features.settings.SettingsGroup
 import com.nuvio.app.features.settings.SettingsGroupDivider
 import com.nuvio.app.features.settings.SettingsNavigationRow
 import com.nuvio.app.features.settings.SettingsSection
-import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.features.settings.SvpMotionOptionDialog
+import com.nuvio.app.features.settings.nightModeLabel
 import com.nuvio.app.isWindows
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -127,15 +128,22 @@ internal fun AudioEnhancementSection(isTablet: Boolean) {
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     var showMaxVolumeDialog by remember { mutableStateOf(false) }
+    var showNightModeDialog by remember { mutableStateOf(false) }
 
     SettingsSection(title = stringResource(CodeineXOSection.Audio.titleRes), isTablet = isTablet) {
         SettingsGroup(isTablet = isTablet) {
-            SettingsSwitchRow(
-                title = stringResource(Res.string.settings_playback_audio_night_mode),
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_night_mode),
                 description = stringResource(Res.string.settings_playback_audio_night_mode_desc),
-                checked = playerSettings.audioNightModeEnabled,
                 isTablet = isTablet,
-                onCheckedChange = PlayerSettingsRepository::setAudioNightModeEnabled,
+                trailingContent = {
+                    Text(
+                        text = nightModeLabel(playerSettings.nightMode),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                    )
+                },
+                onClick = { showNightModeDialog = true },
             )
             SettingsGroupDivider(isTablet = isTablet)
             SettingsNavigationRow(
@@ -165,6 +173,28 @@ internal fun AudioEnhancementSection(isTablet: Boolean) {
                 showMaxVolumeDialog = false
             },
             onDismiss = { showMaxVolumeDialog = false },
+        )
+    }
+
+    if (showNightModeDialog) {
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_playback_night_mode),
+            options = NightMode.entries,
+            selected = playerSettings.nightMode,
+            label = { nightModeLabel(it) },
+            description = {
+                when (it) {
+                    NightMode.OFF -> null
+                    NightMode.LIGHT -> stringResource(Res.string.settings_playback_night_mode_light_desc)
+                    NightMode.MEDIUM -> stringResource(Res.string.settings_playback_night_mode_medium_desc)
+                    NightMode.STRONG -> stringResource(Res.string.settings_playback_night_mode_strong_desc)
+                }
+            },
+            onSelect = {
+                PlayerSettingsRepository.setNightMode(it)
+                showNightModeDialog = false
+            },
+            onDismiss = { showNightModeDialog = false },
         )
     }
 }

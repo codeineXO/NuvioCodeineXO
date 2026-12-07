@@ -88,7 +88,6 @@ internal fun playerSettingsSyncState(state: PlayerSettingsUiState, desktop: Bool
         animeUpscalerMode = AnimeUpscalerMode.FAST,
         svpMotionOption = SvpMotionOption.OFF,
         playbackBufferPreset = PlaybackBufferPreset.MEDIUM,
-        audioNightModeEnabled = false,
         nvidiaRtxSuperResolutionEnabled = false,
         nvidiaRtxHdrEnabled = false,
         showSeekbarWhileSeeking = true,

@@ -227,7 +227,8 @@ internal object RemotePlayerPanels {
     }
 
     private fun JsonObjectBuilder.audio(state: PlayerControlsState, tracks: List<AudioTrack>) = putJsonObject("audio") {
-        put("nightMode", state.audioNightModeEnabled)
+        put("nightMode", state.audioNightMode)
+        putJsonArray("nightModeLabels") { state.audioNightModeLabels.forEach { add(it) } }
         putJsonArray("tracks") {
             tracks.forEach {
                 addJsonObject {

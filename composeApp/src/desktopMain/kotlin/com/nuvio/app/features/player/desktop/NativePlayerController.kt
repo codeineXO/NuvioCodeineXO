@@ -8,6 +8,7 @@ import com.nuvio.app.features.remote.RemotePlayerLink
 import com.nuvio.app.features.player.AnimeUpscalerMode
 import com.nuvio.app.features.player.AnimeUpscalerOption
 import com.nuvio.app.features.player.MediaContentType
+import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SvpMotionOption
 import com.nuvio.app.features.player.PlaybackBufferPreset
@@ -336,7 +337,7 @@ internal class NativePlayerController(
     private var svpActive: Boolean = false
     @Volatile
     private var currentSvpProfile: String = ""
-    private var rememberedAudioNightModeEnabled: Boolean = false
+    private var rememberedNightMode: NightMode = NightMode.OFF
     private var isPlaybackStatsActive: Boolean = false
     private data class MpvConfigSession(val snapshot: WindowsMpvConfig.Snapshot, val status: String)
 
@@ -781,7 +782,7 @@ internal class NativePlayerController(
                         pendingSubtitleUri?.let { setSubtitleUri(it) }
                         pendingAudioUri?.let { if (attachedSource?.sourceAudioUrl != it) setAudioUri(it) }
                         applyCoordinatedEnhancements(created)
-                        applyAudioNightMode(created, rememberedAudioNightModeEnabled)
+                        applyNightMode(created, rememberedNightMode)
                         if (usedDefaultConfig) {
                             showMpvNotice(created) { getString(Res.string.settings_playback_mpv_config_fallback) }
                         }
@@ -932,7 +933,7 @@ internal class NativePlayerController(
             "eyeFilter=${stateWithEnhancements.eyeFilterEnabled}/${stateWithEnhancements.eyeFilterColor}/${stateWithEnhancements.eyeFilterOpacity} " +
             "grain=${PlayerSettingsRepository.uiState.value.grainFilterEnabled} " +
             "upscaler=${stateWithEnhancements.animeUpscalerOption}/bypassed=${stateWithEnhancements.isAutoBypassed} " +
-            "svp=${stateWithEnhancements.svpMode} nightMode=${stateWithEnhancements.audioNightModeEnabled}"
+            "svp=${stateWithEnhancements.svpMode} nightMode=${stateWithEnhancements.audioNightMode}"
         if (controlsLogSummary != lastLoggedControlsSummary) {
             lastLoggedControlsSummary = controlsLogSummary
             log.d { "updateControls $controlsLogSummary pos=${stateWithEnhancements.positionMs}" }
@@ -1281,19 +1282,17 @@ internal class NativePlayerController(
         updateControls(controlsState)
     }
 
-    fun setAudioNightMode(enabled: Boolean) {
-        rememberedAudioNightModeEnabled = enabled
+    override val supportsNightMode: Boolean get() = true
+
+    override fun setNightMode(mode: NightMode) {
+        rememberedNightMode = mode
         handle.takeIf { it != 0L }?.let { current ->
-            applyAudioNightMode(current, enabled)
+            applyNightMode(current, mode)
         }
     }
 
-    private fun applyAudioNightMode(targetHandle: Long, enabled: Boolean) {
-        val filter = if (enabled) {
-            "dynaudnorm=f=75:g=25:p=0.55:m=2.0"
-        } else {
-            ""
-        }
+    private fun applyNightMode(targetHandle: Long, mode: NightMode) {
+        val filter = nightModeAudioFilter(mode)
         runCatching {
             if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
                 if (!NativePlayerBridge.setWindowsAudioNightFilter(targetHandle, filter)) {
@@ -1303,7 +1302,7 @@ internal class NativePlayerController(
                 NativePlayerBridge.setAudioFilter(targetHandle, filter)
             }
         }.onFailure { error ->
-            log.w(error) { "Failed to set audio filter handle=$targetHandle enabled=$enabled" }
+            log.w(error) { "Failed to set audio filter handle=$targetHandle mode=$mode" }
         }
     }
 
@@ -3118,7 +3117,14 @@ internal fun PlayerControlsState.toControlsJson(
         append(',')
         appendJsonField("svpRuntimeBundled", DesktopHostOs.current == DesktopHostOs.WINDOWS)
         append(',')
-        appendJsonField("audioNightModeEnabled", audioNightModeEnabled)
+        appendJsonField("audioNightMode", audioNightMode)
+        append(',')
+        append("\"audioNightModeLabels\":[")
+        audioNightModeLabels.forEachIndexed { index, label ->
+            if (index > 0) append(',')
+            append(label.toJsonString())
+        }
+        append(']')
         append(',')
         appendJsonField("showSeekbarWhileSeeking", showSeekbarWhileSeeking)
         append(',')

@@ -89,7 +89,7 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
             row("xo-mpv-config", Res.string.settings_playback_mpv_config, Res.string.settings_playback_mpv_config_description, windowsOnly),
         )
         CodeineXOSection.Audio -> listOf(
-            row("xo-audio-night-mode", Res.string.settings_playback_audio_night_mode, Res.string.settings_playback_audio_night_mode_desc),
+            row("xo-audio-night-mode", Res.string.settings_playback_night_mode, Res.string.settings_playback_audio_night_mode_desc),
             row("xo-max-volume", Res.string.settings_playback_max_volume, Res.string.settings_playback_max_volume_description),
         )
         CodeineXOSection.Anime -> listOf(

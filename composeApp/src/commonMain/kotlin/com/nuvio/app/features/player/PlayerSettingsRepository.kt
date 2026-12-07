@@ -136,7 +136,6 @@ data class PlayerSettingsUiState(
     val animeUpscalerMode: AnimeUpscalerMode = AnimeUpscalerMode.FAST,
     val svpMotionOption: SvpMotionOption = SvpMotionOption.OFF,
     val playbackBufferPreset: PlaybackBufferPreset = PlaybackBufferPreset.MEDIUM,
-    val audioNightModeEnabled: Boolean = false,
     val showSeekbarWhileSeeking: Boolean = true,
     val showClockInPlayer: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
@@ -296,7 +295,6 @@ object PlayerSettingsRepository {
     private var animeUpscalerMode = AnimeUpscalerMode.FAST
     private var svpMotionOption = SvpMotionOption.OFF
     private var playbackBufferPreset = PlaybackBufferPreset.MEDIUM
-    private var audioNightModeEnabled = false
     private var showSeekbarWhileSeeking = true
     private var showClockInPlayer = true
     private var seekPreviewEnabled = true
@@ -432,7 +430,6 @@ object PlayerSettingsRepository {
         animeUpscalerMode = AnimeUpscalerMode.FAST
         svpMotionOption = SvpMotionOption.OFF
         playbackBufferPreset = PlaybackBufferPreset.MEDIUM
-        audioNightModeEnabled = false
         showSeekbarWhileSeeking = true
         showClockInPlayer = true
         seekPreviewEnabled = true
@@ -670,7 +667,7 @@ object PlayerSettingsRepository {
         animeUpscalerMode = AnimeUpscalerMode.fromStorageKey(PlayerSettingsStorage.loadAnimeUpscalerMode())
         svpMotionOption = SvpMotionOption.fromStorageKey(PlayerSettingsStorage.loadSvpMotionOption())
         playbackBufferPreset = PlaybackBufferPreset.fromStorageKey(PlayerSettingsStorage.loadPlaybackBufferPreset())
-        audioNightModeEnabled = PlayerSettingsStorage.loadAudioNightModeEnabled() ?: false
+        migrateLegacyAudioNightMode()
         showSeekbarWhileSeeking = PlayerSettingsStorage.loadShowSeekbarWhileSeeking() ?: true
         showClockInPlayer = PlayerSettingsStorage.loadShowClockInPlayer() ?: true
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
@@ -1483,12 +1480,14 @@ object PlayerSettingsRepository {
         publish()
     }
 
-    fun setAudioNightModeEnabled(enabled: Boolean) {
-        ensureLoaded()
-        if (audioNightModeEnabled == enabled) return
-        audioNightModeEnabled = enabled
-        publish()
-        PlayerSettingsStorage.saveAudioNightModeEnabled(enabled)
+    /** The fork's old on/off night mode becomes the Medium level, once. */
+    private fun migrateLegacyAudioNightMode() {
+        if (PlayerSettingsStorage.loadAudioNightModeEnabled() != true) return
+        if (PlayerSettingsStorage.loadNightMode() == null) {
+            nightMode = NightMode.MEDIUM
+            PlayerSettingsStorage.saveNightMode(NightMode.MEDIUM.settingValue)
+        }
+        PlayerSettingsStorage.saveAudioNightModeEnabled(false)
     }
 
     fun setShowSeekbarWhileSeeking(enabled: Boolean) {
@@ -1964,7 +1963,6 @@ object PlayerSettingsRepository {
             animeUpscalerMode = animeUpscalerMode,
             svpMotionOption = svpMotionOption,
             playbackBufferPreset = playbackBufferPreset,
-            audioNightModeEnabled = audioNightModeEnabled,
             showSeekbarWhileSeeking = showSeekbarWhileSeeking,
             showClockInPlayer = showClockInPlayer,
             seekPreviewEnabled = seekPreviewEnabled,

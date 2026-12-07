@@ -395,7 +395,8 @@ let state = {
   playbackSpeedLabel: "1x",
   animeUpscalerEnabled: false,
   animeUpscalerModeIndex: 0,
-  audioNightModeEnabled: false,
+  audioNightMode: "off",
+  audioNightModeLabels: [],
   showSeekbarWhileSeeking: true,
   holdToSpeedEnabled: true,
   holdToSpeedValue: 2.0,
@@ -829,6 +830,11 @@ const chromeInteractionSelector = [
 ].join(",");
 
 const toastLabel = (key, fallback) => String(state[key] || "").trim() || fallback;
+
+const NIGHT_MODE_LEVELS = ["off", "light", "medium", "strong"];
+const NIGHT_MODE_FALLBACK_LABELS = ["Off", "Light", "Medium", "Strong"];
+const nightModeLevelLabel = index =>
+  (state.audioNightModeLabels && state.audioNightModeLabels[index]) || NIGHT_MODE_FALLBACK_LABELS[index];
 
 const send = (type, value = 0) => {
   if (activeModal === "subtitles" && state.secondarySubtitleMenu &&
@@ -1438,7 +1444,7 @@ const renderPlaybackStats = () => {
   }[mpv.svp] || "Unavailable") : (svpAttached ? attachedSvp : readySvp);
   setText(statEnhancementSvp, svp);
   setText(statEnhancementUpscaler, state.animeUpscalerActive ? "Active" : (state.animeUpscalerOption || "Off"));
-  setText(statEnhancementNightMode, mpv ? (attachmentLabels[mpv.nightMode] || "Unavailable") : (state.audioNightModeEnabled ? "Enabled" : "Off"));
+  setText(statEnhancementNightMode, mpv && mpv.nightMode !== "attached" ? (attachmentLabels[mpv.nightMode] || "Unavailable") : nightModeLevelLabel(Math.max(0, NIGHT_MODE_LEVELS.indexOf(state.audioNightMode))));
   document.getElementById("statRtxRow").hidden = !mpv;
   statText("statEnhancementRtx", mpv?.rtx === "suspended" ? "Suspended while SVP is attached" : (attachmentLabels[mpv?.rtx] || "Unavailable"));
   const tintColor = state.eyeFilterColor || "#000000";
@@ -2796,15 +2802,17 @@ const renderAudioTrackList = () => {
   });
 
   if (audioNightModeToggle) {
-    const nightModeOn = Boolean(state.audioNightModeEnabled);
-    audioNightModeToggle.textContent = nightModeOn ? (state.onLabel || "On") : (state.offLabel || "Off");
+    // Each click steps to the next level: Off, Light, Medium, Strong, then back to Off.
+    const levelIndex = Math.max(0, NIGHT_MODE_LEVELS.indexOf(state.audioNightMode));
+    const nightModeOn = levelIndex > 0;
+    audioNightModeToggle.textContent = nightModeLevelLabel(levelIndex);
     audioNightModeToggle.classList.toggle("primary", nightModeOn);
     audioNightModeToggle.setAttribute("aria-pressed", nightModeOn ? "true" : "false");
     audioNightModeToggle.onclick = event => {
       event.stopPropagation();
-      const next = !Boolean(state.audioNightModeEnabled);
-      setLocalState("audioNightModeEnabled", next);
-      send("toggleAudioNightMode", next ? 1 : 0);
+      const next = (levelIndex + 1) % NIGHT_MODE_LEVELS.length;
+      setLocalState("audioNightMode", NIGHT_MODE_LEVELS[next]);
+      send("setAudioNightMode", next);
       renderAudioTrackList();
     };
   }
@@ -4541,7 +4549,8 @@ let lastRenderedModalSignature = "";
 const getAudioModalSignature = () => [
   state.audioTracksPanelTitle || "",
   state.noAudioTracksLabel || "",
-  Boolean(state.audioNightModeEnabled),
+  state.audioNightMode || "off",
+  (state.audioNightModeLabels || []).join("|"),
   trackListSignature(state.audioTracks),
 ].join("##");
 

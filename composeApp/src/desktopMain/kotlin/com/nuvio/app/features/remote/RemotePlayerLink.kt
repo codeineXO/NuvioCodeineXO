@@ -15,7 +15,7 @@ internal object RemotePlayerLink {
         "scrubFinish", "selectSource", "reloadSources", "playNextEpisode", "skipInterval",
         "selectEpisode", "selectEpisodeStream", "backToEpisodes", "reloadEpisodeStreams",
         "enableP2pForPlayerControls", "cancelP2pForPlayerControls",
-        "subtitleSlot", "selectAudioTrack", "toggleAudioNightMode",
+        "subtitleSlot", "selectAudioTrack", "setAudioNightMode",
         "setAnimeUpscalerOption", "setAnimeUpscalerMode", "setSvpMode",
         "setPlaybackSpeed", "setEyeFilterEnabled", "setEyeFilterOpacity", "setEyeFilterColor", "setEyeFilterBw", "setGrainFilterEnabled", "selectChapter",
         "subtitleCustomStyleToggle", "selectHlsQuality",

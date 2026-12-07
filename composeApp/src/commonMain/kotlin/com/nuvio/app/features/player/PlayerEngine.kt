@@ -472,7 +472,9 @@ data class PlayerControlsState(
     val svpActive: Boolean = false,
     val svpProfile: String = "",
     val svpAvailable: Boolean = true,
-    val audioNightModeEnabled: Boolean = false,
+    val audioNightMode: String = NightMode.OFF.settingValue,
+    /** Labels for [NightMode.entries], in order. */
+    val audioNightModeLabels: List<String> = emptyList(),
     val party: PlayerControlPartyState = PlayerControlPartyState(),
     val badges: List<StreamBadge> = emptyList(),
     val chapterControls: PlayerChapterControls = PlayerChapterControls(),

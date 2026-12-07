@@ -630,7 +630,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         animeUpscalerModeIndex = playerSettingsUiState.animeUpscalerMode.index,
         animeUpscalerOption = playerSettingsUiState.animeUpscalerOption,
         svpMotionOption = playerSettingsUiState.svpMotionOption,
-        audioNightModeEnabled = playerSettingsUiState.audioNightModeEnabled,
+        audioNightMode = playerSettingsUiState.nightMode.settingValue,
+        audioNightModeLabels = listOf(
+            stringResource(Res.string.settings_playback_night_mode_off),
+            stringResource(Res.string.settings_playback_night_mode_light),
+            stringResource(Res.string.settings_playback_night_mode_medium),
+            stringResource(Res.string.settings_playback_night_mode_strong),
+        ),
         holdToSpeedEnabled = playerSettingsUiState.holdToSpeedEnabled && !partyControls.synced,
         holdToSpeedValue = playerSettingsUiState.holdToSpeedValue,
         subtitlesLabel = stringResource(Res.string.compose_player_subs),
@@ -1683,10 +1689,10 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(rawType: String, valu
             PlayerSettingsRepository.setAnimeUpscalerEnabled(value >= 0.5)
             true
         }
-        "toggleAudioNightMode" -> {
-            PlayerSettingsRepository.setAudioNightModeEnabled(value >= 0.5)
+        "setAudioNightMode" -> NightMode.entries.getOrNull(value.toInt())?.let { mode ->
+            setNightMode(mode)
             true
-        }
+        } ?: false
         "skipInterval" -> activeSkipInterval?.let { skipInterval(it) }
         "playNextEpisode" -> {
             if (stillWatchingCountdown != null) {

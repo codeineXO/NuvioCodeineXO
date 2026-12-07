@@ -2353,10 +2353,18 @@ public:
             return true;
         }
         const std::string label = std::string("@") + kNightFilterLabel;
-        const bool success = filter.empty()
-            ? changeFilterLocked("af", "remove", label)
-            : changeFilterLocked("af", "add", label + ":" + filter);
-        if (success) activeAudioFilter = filter;
+        // A level change swaps the whole chain: drop the old one before adding the new one.
+        bool success = true;
+        if (!activeAudioFilter.empty()) {
+            success = changeFilterLocked("af", "remove", label);
+            // Forget it either way: a filter mpv already dropped cannot be removed, and must not
+            // block every later level change.
+            activeAudioFilter.clear();
+        }
+        if (!filter.empty()) {
+            success = changeFilterLocked("af", "add", label + ":" + filter);
+            if (success) activeAudioFilter = filter;
+        }
         nightFilterStatus = success ? (filter.empty() ? "off" : "attached") : "failed";
         return success;
     }

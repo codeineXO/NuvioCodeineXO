@@ -191,7 +191,6 @@ private fun NativePlayerSurface(
     val animeUpscalerOption = playerSettings.animeUpscalerOption
     val animeUpscalerMode = playerSettings.animeUpscalerMode
     val svpMotionOption = playerSettings.svpMotionOption
-    val audioNightModeEnabled = playerSettings.audioNightModeEnabled
     val playerUiScale = playerSettings.playerUiScale
     val nvidiaRtxHdrEnabled = playerSettings.nvidiaRtxHdrEnabled
 
@@ -324,10 +323,6 @@ private fun NativePlayerSurface(
             animeUpscalerMode = animeUpscalerMode,
             svpMotionOption = svpMotionOption,
         )
-    }
-
-    LaunchedEffect(controller, audioNightModeEnabled) {
-        controller.setAudioNightMode(audioNightModeEnabled)
     }
 
     LaunchedEffect(controller, playerControlsState, playerUiScale) {

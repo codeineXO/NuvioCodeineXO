@@ -3055,8 +3055,12 @@
         checked: track.selected,
         onClick: () => { player('selectAudioTrack', track.id >= 0 ? track.id : track.index); closeSheet(); },
       }))));
-      add(group(toggle('Night Mode (DRC)', 'Normalize loudness to boost quiet voices', audio.nightMode,
-        (on) => player('toggleAudioNightMode', on ? 1 : 0))));
+      add(section('Night Mode'), group(...['Off', 'Light', 'Medium', 'Strong'].map((label, level) => choice({
+        label: (audio.nightModeLabels && audio.nightModeLabels[level]) || label,
+        detail: ['', 'Up to +6 dB', 'Up to +10 dB', 'Up to +15 dB'][level],
+        checked: audio.nightMode === ['off', 'light', 'medium', 'strong'][level],
+        onClick: () => player('setAudioNightMode', level),
+      }))));
     },
 
     enhance() {

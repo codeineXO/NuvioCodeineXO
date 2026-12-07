@@ -251,7 +251,7 @@ internal fun PlaybackAudioSettings(
 }
 
 @Composable
-private fun nightModeLabel(mode: NightMode): String = when (mode) {
+internal fun nightModeLabel(mode: NightMode): String = when (mode) {
     NightMode.OFF -> stringResource(Res.string.settings_playback_night_mode_off)
     NightMode.LIGHT -> stringResource(Res.string.settings_playback_night_mode_light)
     NightMode.MEDIUM -> stringResource(Res.string.settings_playback_night_mode_medium)
