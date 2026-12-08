@@ -93,8 +93,10 @@ internal class SteadyFrameTimeline {
 private const val SteadyFrameResyncNanos = 20_000_000L
 
 /**
- * Fixed ease-in-out glide toward a re-measured target. Each frame moves its share of what is
- * left, so late layout measurement is spread over the rest of the glide instead of a jump.
+ * Fixed cubic ease-out glide toward a re-measured target: full speed from the first frame, at rest
+ * on arrival. A faster carried speed shortens the segment so its start matches, without overshoot.
+ * Each frame moves its share of what is left, so late layout measurement is spread over the rest
+ * of the glide instead of a jump.
  */
 internal class EasedGlide {
     /** Current speed in px/s; carried into the next segment while heading the same way. */
@@ -110,6 +112,9 @@ internal class EasedGlide {
         segmentVelocity = if (velocity * distance > 0f) velocity else 0f
         segmentDistance = distance
         duration = seconds
+        if (abs(segmentVelocity) * seconds > 3f * abs(distance)) {
+            duration = 3f * abs(distance) / abs(segmentVelocity)
+        }
         elapsed = 0f
         lastProgress = 0f
     }
@@ -121,8 +126,9 @@ internal class EasedGlide {
             velocity = 0f
             return distance
         }
-        val (position, speed) = arrowGlideAt(segmentDistance, segmentVelocity, duration, elapsed)
-        velocity = speed
+        val rest = 1f - elapsed / duration
+        val position = segmentDistance * (1f - rest * rest * rest)
+        velocity = 3f * segmentDistance * rest * rest / duration
         val progress = if (abs(segmentDistance) > 0.5f) position / segmentDistance else 1f
         val share = if (lastProgress < 1f) ((progress - lastProgress) / (1f - lastProgress)).coerceIn(0f, 1f) else 1f
         lastProgress = progress
@@ -196,9 +202,7 @@ internal class SoftWheelScroll(
                 return
             }
             if (current.remaining * delta < 0f) {
-                // Brake rather than stop dead: a little carried speed reads as a soft turn.
                 current.remaining = delta
-                current.velocity *= 0.25f
             } else {
                 current.remaining += delta
             }
@@ -249,15 +253,16 @@ internal class SoftWheelScroll(
                             if (glide.finished || abs(movement - consumed) > 0.5f) break
                             continue
                         }
-                        if (abs(next.remaining) < 0.5f && abs(next.velocity) < 5f) {
+                        if (abs(next.remaining) < 0.5f) {
                             scrollWithNestedParents(next.remaining, nestedScrollDispatcher, direction = direction)
                             break
                         }
-                        val step = navigationScrollStep(next.remaining, next.velocity, seconds)
-                        next.velocity = step.velocity
-                        val consumed = scrollWithNestedParents(step.delta, nestedScrollDispatcher, direction = direction)
+                        // First-order ease-out: full speed on the first frame after a notch, so the
+                        // wheel answers at once and fast spins keep up instead of ramping from rest.
+                        val movement = wheelScrollStep(next.remaining, seconds)
+                        val consumed = scrollWithNestedParents(movement, nestedScrollDispatcher, direction = direction)
                         next.remaining -= consumed
-                        if (abs(step.delta - consumed) > 0.5f) break
+                        if (abs(movement - consumed) > 0.5f) break
                     }
                 }
             } finally {

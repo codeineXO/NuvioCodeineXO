@@ -91,27 +91,6 @@ internal fun nextArrowPageTarget(
     return arrowPageTarget(projected, bounds, totalItems, forward, spacing)
 }
 
-/**
- * One fixed ease-in-out glide segment: starts with velocity [v0], travels [distance] and arrives
- * at rest after [duration] seconds (quartic, no overshoot or spring tail).
- * Unlike a minimum-jerk quintic it starts with acceleration, so a glide from rest moves visibly on
- * its first frame instead of spending several frames below one pixel; the landing keeps zero
- * velocity and acceleration. Returns (travelled, velocity) at [t].
- */
-internal fun arrowGlideAt(distance: Float, v0: Float, duration: Float, t: Float): Pair<Float, Float> {
-    val total = duration.toDouble()
-    val u = (t.toDouble() / total).coerceIn(0.0, 1.0)
-    val d = distance.toDouble()
-    // Normalized coefficients of p(u) = vT·u + c2·u² + c3·u³ + c4·u⁴, with p(1) = d, p'(1) = p''(1) = 0.
-    val vt = v0.toDouble() * total
-    val c2 = 6 * d - 3 * vt
-    val c3 = 3 * vt - 8 * d
-    val c4 = 3 * d - vt
-    val position = u * (vt + u * (c2 + u * (c3 + u * c4)))
-    val velocity = (vt + u * (2 * c2 + u * (3 * c3 + u * 4 * c4))) / total
-    return position.toFloat() to velocity.toFloat()
-}
-
 /** Repeated clicks extend one active glide immediately, preserving its velocity. */
 internal class SoftArrowScroll(private val state: LazyListState, private val scope: CoroutineScope) {
     private class Request(

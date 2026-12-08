@@ -59,5 +59,11 @@ internal fun rememberNavigationMotionProfile(): NavigationMotionProfile {
 
 internal fun navigationMotionDuration(smoothMillis: Int): Int = NavigationMotionSettings.profile.duration(smoothMillis)
 
+/** Share of the remaining wheel distance covered this frame (exponential ease-out, no ramp-up). */
+internal fun wheelScrollStep(distance: Float, seconds: Float): Float {
+    val rate = if (NavigationMotionSettings.feel.value == NavigationFeel.Smooth) 20.0 else 40.0
+    return (distance * -kotlin.math.expm1(-rate * seconds.coerceIn(0f, 0.1f))).toFloat()
+}
+
 internal fun navigationScrollStep(distance: Float, velocity: Float, seconds: Float): SoftScrollStep =
     softScrollStep(distance, velocity, seconds, NavigationMotionSettings.profile.responseRate)
