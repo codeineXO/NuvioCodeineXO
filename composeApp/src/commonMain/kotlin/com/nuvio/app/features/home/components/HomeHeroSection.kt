@@ -498,7 +498,7 @@ private fun HomeHeroTrailerLayer(
 }
 
 /** Trailer lookups for banner titles, kept for a while so a title that comes round again starts at once. */
-private object HomeHeroTrailerSources {
+internal object HomeHeroTrailerSources {
     private const val MAX_AGE_MS = 30L * 60L * 1000L
     private val entries = mutableMapOf<String, Pair<TimeSource.Monotonic.ValueTimeMark, TrailerPlaybackSource>>()
 

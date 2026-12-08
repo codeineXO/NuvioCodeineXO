@@ -3,6 +3,7 @@ package com.nuvio.app.features.home.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -28,7 +29,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -51,7 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
+import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.ActionMenuCoordinator
+import com.nuvio.app.core.ui.PosterCardStyleRepository
+import com.nuvio.app.core.ui.TrailerVolumeControl
+import com.nuvio.app.core.ui.desktopBackButtonSize
+import com.nuvio.app.core.ui.desktopWindowWidth
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
 import com.nuvio.app.core.ui.LocalSnapVerticalRows
 import com.nuvio.app.core.ui.LocalVerticalWheelOwner
@@ -76,6 +86,7 @@ import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.LocalPersistentHeroDetailsSource
 import com.nuvio.app.features.details.PersistentHeroDetails
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
@@ -89,6 +100,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 internal val LocalPersistentHeroSelection = staticCompositionLocalOf<((PersistentHeroTarget) -> Unit)?> { null }
 internal val LocalPersistentHeroPageState = staticCompositionLocalOf<PersistentHeroPageState?> { null }
@@ -338,7 +350,33 @@ internal fun PersistentHeroPane(
             ?: handoff?.takeIf { loading || seed != null }
             ?: (request?.item ?: seed ?: initialPreview)?.takeIf { showInitialPreview }?.let { LoadedHero(it, null, null) }
         val heroTransition = updateTransition(hero, label = "Persistent hero")
-        PersistentHeroBackdropFrame(backdropModifier, kenBurns = true) {
+        val posterStyle = rememberPosterCardStyleUiState()
+        val trailerSupported = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP
+        val trailerAutoplay = trailerSupported && posterStyle.homeHeroTrailerEnabled
+        var trailerMuted by rememberSaveable { mutableStateOf(true) }
+        var trailerPlaying by remember { mutableStateOf(false) }
+        // Only the settled title plays: one the selection has moved past never starts.
+        val trailerItem = displayedHero?.item?.takeIf { it.stableKey() == request?.item?.stableKey() }
+        val trailerCanPlay = active && trailerAutoplay && ActionMenuCoordinator.active == null &&
+            !rowScrollState.isScrollInProgress
+        PersistentHeroBackdropFrame(
+            backdropModifier,
+            kenBurns = true,
+            trailerPlaying = trailerPlaying,
+            trailer = {
+                if (trailerItem != null) {
+                    key(trailerItem.stableKey()) {
+                        PersistentHeroTrailerLayer(
+                            item = trailerItem,
+                            canPlay = trailerCanPlay,
+                            delaySeconds = posterStyle.persistentHeroTrailerDelaySeconds,
+                            muted = trailerMuted,
+                            onPlayingChange = { trailerPlaying = it },
+                        )
+                    }
+                }
+            },
+        ) {
             heroTransition.AnimatedContent(
                 modifier = Modifier.fillMaxSize(),
                 contentKey = { displayed -> displayed?.takeIf { it.backdrop != null }?.item?.stableKey() },
@@ -384,11 +422,34 @@ internal fun PersistentHeroPane(
                 }
                 if (isDesktop && rail != null) {
                     val railGap = NuvioTokens.Space.s16
+                    // Centred between the hero top and the trailer pill below it.
+                    val railHeight = (heroHeight - railGap * 2 - persistentHeroTrailerPillReserve()).coerceAtLeast(0.dp)
                     Box(
-                        Modifier.align(Alignment.CenterEnd).padding(end = railEndInset),
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(top = railGap, end = railEndInset)
+                            .height(railHeight),
+                        contentAlignment = Alignment.CenterEnd,
                     ) {
-                        rail((heroHeight - railGap * 2).coerceAtLeast(0.dp))
+                        rail(railHeight)
                     }
+                }
+                val pillItem = displayedHero?.item
+                val pillItemHasTrailer by produceState(false, pillItem?.stableKey(), trailerSupported) {
+                    value = false
+                    delay(TrailerCheckSettleMs)
+                    value = trailerSupported && pillItem != null && homePosterHasTrailer(pillItem)
+                }
+                if (active && (pillItemHasTrailer || trailerPlaying)) {
+                    TrailerVolumeControl(
+                        muted = trailerMuted,
+                        onMutedChange = { trailerMuted = it },
+                        autoplayEnabled = trailerAutoplay,
+                        onAutoplayChange = PosterCardStyleRepository::setHomeHeroTrailerEnabled,
+                        showMute = trailerAutoplay && trailerPlaying,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = railEndInset, bottom = NuvioTokens.Space.s16),
+                    )
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -401,6 +462,65 @@ internal fun PersistentHeroPane(
                 }
             }
         }
+    }
+}
+
+/** Space kept clear under a right-edge rail for the hero's trailer pill: its height plus one gap. */
+@Composable
+internal fun persistentHeroTrailerPillReserve(): Dp =
+    if (AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP) {
+        desktopBackButtonSize(desktopWindowWidth()) + NuvioTokens.Space.s16
+    } else {
+        0.dp
+    }
+
+private const val TrailerCheckSettleMs = 300L
+private const val TrailerLookupLeadMs = 1_000L
+
+/**
+ * Plays the settled hero title's trailer once it has stayed selected for [delaySeconds].
+ * The lookup starts a second early so playback lands on time; a finished trailer fades back to the
+ * backdrop and does not replay until the selection leaves the title and returns.
+ */
+@Composable
+private fun PersistentHeroTrailerLayer(
+    item: MetaPreview,
+    canPlay: Boolean,
+    delaySeconds: Int,
+    muted: Boolean,
+    onPlayingChange: (Boolean) -> Unit,
+) {
+    val latestOnPlayingChange by rememberUpdatedState(onPlayingChange)
+    DisposableEffect(Unit) { onDispose { latestOnPlayingChange(false) } }
+    var source by remember { mutableStateOf<TrailerPlaybackSource?>(null) }
+    var armed by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+
+    LaunchedEffect(canPlay, delaySeconds) {
+        armed = false
+        if (!canPlay || finished) return@LaunchedEffect
+        val start = TimeSource.Monotonic.markNow()
+        val totalMs = delaySeconds * 1_000L
+        delay((totalMs - TrailerLookupLeadMs).coerceAtLeast(0L))
+        val resolved = source ?: HomeHeroTrailerSources.resolve(item)
+        if (resolved == null) {
+            finished = true
+            return@LaunchedEffect
+        }
+        source = resolved
+        delay((totalMs - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L))
+        armed = true
+    }
+
+    if (canPlay && armed && !finished) {
+        HomePosterHoverTrailer(
+            playbackSource = source,
+            soundEnabled = !muted,
+            startPositionSeconds = 0,
+            modifier = Modifier.fillMaxSize(),
+            onFinished = { finished = true },
+            onPlayingChange = { latestOnPlayingChange(it) },
+        )
     }
 }
 
@@ -480,14 +600,27 @@ private fun PersistentHeroBackdropImage(painter: Painter?) {
 internal fun PersistentHeroBackdropFrame(
     modifier: Modifier,
     kenBurns: Boolean = false,
+    trailerPlaying: Boolean = false,
+    trailer: @Composable () -> Unit = {},
     artwork: @Composable () -> Unit,
 ) {
     val zoom = kenBurns && rememberPosterCardStyleUiState().heroKenBurnsEnabled
+    // The zoomed copy sits above the glass source, so it steps aside while a trailer plays there.
+    val zoomAlpha by animateFloatAsState(
+        targetValue = if (trailerPlaying) 0f else 1f,
+        animationSpec = tween(HeroTransitionMs, easing = FastOutSlowInEasing),
+        label = "Persistent hero zoom alpha",
+    )
     val background = MaterialTheme.nuvio.colors.background
     Box(modifier.fillMaxSize().background(background)) {
-        // The glass samples a static copy so the zoom never invalidates its blur.
-        Box(Modifier.matchParentSize().navigationGlassSource(zIndex = -1f).background(background)) { artwork() }
-        if (zoom) Box(Modifier.matchParentSize().kenBurns()) { artwork() }
+        // The glass samples a static artwork copy so the zoom never invalidates its blur; a trailer is sampled live.
+        Box(Modifier.matchParentSize().navigationGlassSource(zIndex = -1f).background(background)) {
+            artwork()
+            trailer()
+        }
+        if (zoom && zoomAlpha > 0f) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = zoomAlpha }.kenBurns()) { artwork() }
+        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(

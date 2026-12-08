@@ -121,6 +121,7 @@ import com.nuvio.app.features.home.components.HomeCatalogRailEntry
 import com.nuvio.app.features.home.components.PersistentHeroPane
 import com.nuvio.app.features.home.components.persistentHeroHeight
 import com.nuvio.app.features.home.components.persistentHeroRowReserve
+import com.nuvio.app.features.home.components.persistentHeroTrailerPillReserve
 import com.nuvio.app.features.home.components.toPersistentHeroPreview
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -972,7 +973,8 @@ fun HomeScreen(
             val railGap = space.s16
             val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val railHeight = heroTopInset + persistentHeroHeight(maxHeight, heroTopInset, rowReserve = persistentHeroRowReserve()) -
-                statusBarTop - desktopActionTopPadding - desktopButtonSize - railGap * 2
+                statusBarTop - desktopActionTopPadding - desktopButtonSize - railGap * 2 -
+                (if (persistentHero) persistentHeroTrailerPillReserve() else 0.dp)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

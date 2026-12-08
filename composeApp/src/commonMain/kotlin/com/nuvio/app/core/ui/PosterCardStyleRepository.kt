@@ -22,6 +22,10 @@ internal const val MinHoverPreviewTrailerStartSeconds = 0
 internal const val MaxHoverPreviewTrailerStartSeconds = 5
 internal const val HoverPreviewTrailerStartStepSeconds = 1
 internal const val DefaultTrailerVolume = 1f
+internal const val DefaultPersistentHeroTrailerDelaySeconds = 2
+internal const val MinPersistentHeroTrailerDelaySeconds = 2
+internal const val MaxPersistentHeroTrailerDelaySeconds = 7
+internal const val PersistentHeroTrailerDelayStepSeconds = 1
 
 /** Whether titles show as their logo artwork or as plain text. */
 enum class TitleDisplayMode {
@@ -64,6 +68,7 @@ private data class StoredPosterCardStylePreferences(
     val hoverPreviewTrailerSoundEnabled: Boolean = false,
     val hoverPreviewTrailerStartSeconds: Int = DefaultHoverPreviewTrailerStartSeconds,
     val homeHeroTrailerEnabled: Boolean = false,
+    val persistentHeroTrailerDelaySeconds: Int = DefaultPersistentHeroTrailerDelaySeconds,
     val trailerVolume: Float = DefaultTrailerVolume,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: String = AnimatedArtworkMode.Always.name,
@@ -89,6 +94,7 @@ data class PosterCardStyleUiState(
     val hoverPreviewTrailerSoundEnabled: Boolean = false,
     val hoverPreviewTrailerStartSeconds: Int = DefaultHoverPreviewTrailerStartSeconds,
     val homeHeroTrailerEnabled: Boolean = false,
+    val persistentHeroTrailerDelaySeconds: Int = DefaultPersistentHeroTrailerDelaySeconds,
     val trailerVolume: Float = DefaultTrailerVolume,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: AnimatedArtworkMode = AnimatedArtworkMode.Always,
@@ -200,6 +206,14 @@ object PosterCardStyleRepository {
         persist()
     }
 
+    fun setPersistentHeroTrailerDelaySeconds(seconds: Int) {
+        ensureLoaded()
+        val normalized = normalizePersistentHeroTrailerDelaySeconds(seconds)
+        if (_uiState.value.persistentHeroTrailerDelaySeconds == normalized) return
+        _uiState.value = _uiState.value.copy(persistentHeroTrailerDelaySeconds = normalized)
+        persist()
+    }
+
     fun setHoverPreviewTrailerSoundEnabled(enabled: Boolean) {
         ensureLoaded()
         if (_uiState.value.hoverPreviewTrailerSoundEnabled == enabled) return
@@ -285,6 +299,7 @@ object PosterCardStyleRepository {
             hoverPreviewTrailerSoundEnabled = _uiState.value.hoverPreviewTrailerSoundEnabled,
             hoverPreviewTrailerStartSeconds = _uiState.value.hoverPreviewTrailerStartSeconds,
             homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
+            persistentHeroTrailerDelaySeconds = _uiState.value.persistentHeroTrailerDelaySeconds,
             trailerVolume = _uiState.value.trailerVolume,
             animatedArtworkMode = _uiState.value.animatedArtworkMode,
             titleDisplayMode = _uiState.value.titleDisplayMode,
@@ -331,6 +346,9 @@ object PosterCardStyleRepository {
                     stored.hoverPreviewTrailerStartSeconds,
                 ),
                 homeHeroTrailerEnabled = stored.homeHeroTrailerEnabled,
+                persistentHeroTrailerDelaySeconds = normalizePersistentHeroTrailerDelaySeconds(
+                    stored.persistentHeroTrailerDelaySeconds,
+                ),
                 trailerVolume = stored.trailerVolume.coerceIn(0f, 1f),
                 alwaysShowLandscapeClearlogo = stored.alwaysShowLandscapeClearlogo,
                 animatedArtworkMode = AnimatedArtworkMode.entries
@@ -368,6 +386,7 @@ object PosterCardStyleRepository {
                     hoverPreviewTrailerSoundEnabled = _uiState.value.hoverPreviewTrailerSoundEnabled,
                     hoverPreviewTrailerStartSeconds = _uiState.value.hoverPreviewTrailerStartSeconds,
                     homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
+                    persistentHeroTrailerDelaySeconds = _uiState.value.persistentHeroTrailerDelaySeconds,
                     trailerVolume = _uiState.value.trailerVolume,
                     alwaysShowLandscapeClearlogo = _uiState.value.alwaysShowLandscapeClearlogo,
                     animatedArtworkMode = _uiState.value.animatedArtworkMode.name,
@@ -395,3 +414,6 @@ private fun normalizeHoverPreviewTrailerStartSeconds(startSeconds: Int): Int =
         MaxHoverPreviewTrailerStartSeconds,
     ) / HoverPreviewTrailerStartStepSeconds.toFloat()).roundToInt() * HoverPreviewTrailerStartStepSeconds)
         .coerceIn(MinHoverPreviewTrailerStartSeconds, MaxHoverPreviewTrailerStartSeconds)
+
+private fun normalizePersistentHeroTrailerDelaySeconds(seconds: Int): Int =
+    seconds.coerceIn(MinPersistentHeroTrailerDelaySeconds, MaxPersistentHeroTrailerDelaySeconds)

@@ -28,8 +28,11 @@ import com.nuvio.app.core.ui.HoverPreviewOpenDelayStepMillis
 import com.nuvio.app.core.ui.HoverPreviewTrailerStartStepSeconds
 import com.nuvio.app.core.ui.MaxHoverPreviewOpenDelayMillis
 import com.nuvio.app.core.ui.MaxHoverPreviewTrailerStartSeconds
+import com.nuvio.app.core.ui.MaxPersistentHeroTrailerDelaySeconds
 import com.nuvio.app.core.ui.MinHoverPreviewOpenDelayMillis
 import com.nuvio.app.core.ui.MinHoverPreviewTrailerStartSeconds
+import com.nuvio.app.core.ui.MinPersistentHeroTrailerDelaySeconds
+import com.nuvio.app.core.ui.PersistentHeroTrailerDelayStepSeconds
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import nuvio.composeapp.generated.resources.Res
@@ -42,6 +45,8 @@ import nuvio.composeapp.generated.resources.settings_hover_preview_section_behav
 import nuvio.composeapp.generated.resources.settings_hover_preview_section_trailer
 import nuvio.composeapp.generated.resources.settings_home_hero_trailer_enabled
 import nuvio.composeapp.generated.resources.settings_home_hero_trailer_enabled_description
+import nuvio.composeapp.generated.resources.settings_home_hero_trailer_delay
+import nuvio.composeapp.generated.resources.settings_home_hero_trailer_delay_description
 import nuvio.composeapp.generated.resources.settings_hover_preview_trailer_enabled
 import nuvio.composeapp.generated.resources.settings_hover_preview_trailer_enabled_description
 import nuvio.composeapp.generated.resources.settings_hover_preview_trailer_sound_enabled
@@ -105,10 +110,16 @@ internal fun LazyListScope.hoverPreviewSettingsContent(
                         onCheckedChange = PosterCardStyleRepository::setHoverPreviewTrailerSoundEnabled,
                     )
                     SettingsGroupDivider(isTablet = isTablet)
-                    HoverPreviewTrailerStartSlider(
+                    TrailerSecondsSlider(
                         isTablet = isTablet,
                         enabled = uiState.hoverPreviewEnabled && uiState.hoverPreviewTrailerEnabled,
-                        startSeconds = uiState.hoverPreviewTrailerStartSeconds,
+                        title = stringResource(Res.string.settings_hover_preview_trailer_start_time),
+                        description = stringResource(Res.string.settings_hover_preview_trailer_start_time_description),
+                        seconds = uiState.hoverPreviewTrailerStartSeconds,
+                        minSeconds = MinHoverPreviewTrailerStartSeconds,
+                        maxSeconds = MaxHoverPreviewTrailerStartSeconds,
+                        stepSeconds = HoverPreviewTrailerStartStepSeconds,
+                        onCommit = PosterCardStyleRepository::setHoverPreviewTrailerStartSeconds,
                     )
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
@@ -117,6 +128,18 @@ internal fun LazyListScope.hoverPreviewSettingsContent(
                         checked = uiState.homeHeroTrailerEnabled,
                         isTablet = isTablet,
                         onCheckedChange = PosterCardStyleRepository::setHomeHeroTrailerEnabled,
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    TrailerSecondsSlider(
+                        isTablet = isTablet,
+                        enabled = uiState.homeHeroTrailerEnabled,
+                        title = stringResource(Res.string.settings_home_hero_trailer_delay),
+                        description = stringResource(Res.string.settings_home_hero_trailer_delay_description),
+                        seconds = uiState.persistentHeroTrailerDelaySeconds,
+                        minSeconds = MinPersistentHeroTrailerDelaySeconds,
+                        maxSeconds = MaxPersistentHeroTrailerDelaySeconds,
+                        stepSeconds = PersistentHeroTrailerDelayStepSeconds,
+                        onCommit = PosterCardStyleRepository::setPersistentHeroTrailerDelaySeconds,
                     )
                 }
             }
@@ -198,13 +221,19 @@ private fun HoverPreviewDelaySlider(
 }
 
 @Composable
-private fun HoverPreviewTrailerStartSlider(
+private fun TrailerSecondsSlider(
     isTablet: Boolean,
     enabled: Boolean,
-    startSeconds: Int,
+    title: String,
+    description: String,
+    seconds: Int,
+    minSeconds: Int,
+    maxSeconds: Int,
+    stepSeconds: Int,
+    onCommit: (Int) -> Unit,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
-    var sliderValue by remember(startSeconds) { mutableFloatStateOf(startSeconds.toFloat()) }
+    var sliderValue by remember(seconds) { mutableFloatStateOf(seconds.toFloat()) }
     val snappedStartSeconds = sliderValue.roundToInt()
 
     Column(
@@ -219,7 +248,7 @@ private fun HoverPreviewTrailerStartSlider(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.settings_hover_preview_trailer_start_time),
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium,
@@ -233,7 +262,7 @@ private fun HoverPreviewTrailerStartSlider(
             )
         }
         Text(
-            text = stringResource(Res.string.settings_hover_preview_trailer_start_time_description),
+            text = description,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -241,20 +270,20 @@ private fun HoverPreviewTrailerStartSlider(
             value = sliderValue,
             onValueChange = {
                 if (enabled) {
-                    sliderValue = snapToStep(it, HoverPreviewTrailerStartStepSeconds.toFloat())
+                    sliderValue = snapToStep(it, stepSeconds.toFloat())
                 }
             },
             onValueChangeFinished = {
                 if (enabled) {
-                    PosterCardStyleRepository.setHoverPreviewTrailerStartSeconds(sliderValue.roundToInt())
+                    onCommit(sliderValue.roundToInt())
                 }
             },
             enabled = enabled,
-            valueRange = MinHoverPreviewTrailerStartSeconds.toFloat()..MaxHoverPreviewTrailerStartSeconds.toFloat(),
+            valueRange = minSeconds.toFloat()..maxSeconds.toFloat(),
             steps = calculateSteps(
-                MinHoverPreviewTrailerStartSeconds.toFloat(),
-                MaxHoverPreviewTrailerStartSeconds.toFloat(),
-                HoverPreviewTrailerStartStepSeconds.toFloat(),
+                minSeconds.toFloat(),
+                maxSeconds.toFloat(),
+                stepSeconds.toFloat(),
             ),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
