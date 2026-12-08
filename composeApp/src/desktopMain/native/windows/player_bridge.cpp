@@ -957,7 +957,15 @@ void runWebView2WarmupThread(std::string controlsUrl) {
         return;
     }
 
-    std::wstring userDataDir = webViewUserDataDirectory();
+    // An exception escaping this thread would terminate the process.
+    std::wstring userDataDir;
+    try {
+        userDataDir = webViewUserDataDirectory();
+    } catch (...) {
+        notifyWebView2WarmupReady(false);
+        OleUninitialize();
+        return;
+    }
     HRESULT envCallResult = CreateCoreWebView2EnvironmentWithOptions(
         nullptr,
         userDataDir.c_str(),
@@ -1910,11 +1918,18 @@ public:
 
     // Waits a bounded time for a thread to finish, then gives up and detaches it. Shutdown must
     // always complete: a thread that never returns must not strand the player's windows alive.
-    static void joinOrDetach(std::thread &thread) {
-        if (!thread.joinable()) return;
+    // Returns false when the thread was left running. The waiter takes ownership of the thread, so
+    // the member is never left joinable: if the late thread drops the last reference to the player,
+    // its destructor would otherwise destroy a joinable std::thread and call std::terminate.
+    static bool joinOrDetach(std::thread &thread) {
+        if (!thread.joinable()) return true;
         auto finished = std::make_shared<std::atomic_bool>(false);
-        std::thread waiter([&thread, finished]() {
-            thread.join();
+        std::thread waiter([owned = std::move(thread), finished]() mutable {
+            try {
+                owned.join();
+            } catch (...) {
+                owned.detach();
+            }
             finished->store(true);
         });
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kShutdownJoinTimeoutMs);
@@ -1923,9 +1938,10 @@ public:
         }
         if (finished->load()) {
             waiter.join();
-        } else {
-            waiter.detach();
+            return true;
         }
+        waiter.detach();
+        return false;
     }
 
     void shutdown() {
@@ -1947,7 +1963,9 @@ public:
 
         sendUiTask([self = shared_from_this()]() {
             self->cleanupUiResources();
-            PostQuitMessage(0);
+            // After a failed start the UI thread is gone and this runs inline on the caller's
+            // thread; WM_QUIT belongs only in the player's own message loop.
+            if (GetCurrentThreadId() == self->uiThreadId) PostQuitMessage(0);
         });
 
         std::shared_ptr<SeekThumbnailer> activeThumbnailer;
@@ -1970,7 +1988,7 @@ public:
             }
         }
         // Bounded: if a thread will not finish we detach rather than block dispose forever.
-        joinOrDetach(eventThread);
+        const bool eventThreadDone = joinOrDetach(eventThread);
         {
             std::lock_guard<std::mutex> lock(mpvMutex);
             if (mpv) {
@@ -1978,9 +1996,17 @@ public:
                 mpv = nullptr;
             }
         }
+        bool uiThreadDone = true;
         if (GetCurrentThreadId() != uiThreadId) {
-            joinOrDetach(uiThread);
+            uiThreadDone = joinOrDetach(uiThread);
+        } else if (uiThread.joinable()) {
+            // Running on the UI thread itself: it exits once its loop sees WM_QUIT.
+            uiThread.detach();
         }
+
+        // A thread still running can yet send an event or log line; keep the JNI references valid
+        // for it (one leaked global ref). The Kotlin side ignores events after release.
+        if (!eventThreadDone || !uiThreadDone) return;
 
         if (eventSink) {
             bool didAttach = false;
@@ -3275,7 +3301,14 @@ private:
         const uint64_t generation = ++webViewGeneration;
         webViewAttemptInFlight = true;
         webViewAttemptStartedAt = GetTickCount64();
-        std::wstring userDataDir = webViewUserDataDirectory();
+        // Also reached from the timer's retry path, where an exception would unwind through a window procedure.
+        std::wstring userDataDir;
+        try {
+            userDataDir = webViewUserDataDirectory();
+        } catch (...) {
+            retryWebView("Resolve WebView2 user data directory", E_FAIL);
+            return;
+        }
         auto weakSelf = weak_from_this();
         HRESULT result = CreateCoreWebView2EnvironmentWithOptions(
             nullptr,
