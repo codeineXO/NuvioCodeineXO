@@ -136,3 +136,15 @@ private fun nuvioDesktopScrollbarStyle(backgroundColor: Color?): ScrollbarStyle 
 }
 
 private const val EqualBlackWhiteContrastLuminance = 0.179f
+
+@Composable
+internal actual fun NuvioDesktopHorizontalScrollbar(
+    state: LazyListState,
+    modifier: Modifier,
+) {
+    androidx.compose.foundation.HorizontalScrollbar(
+        adapter = rememberScrollbarAdapter(state),
+        modifier = modifier,
+        style = nuvioDesktopScrollbarStyle(null),
+    )
+}

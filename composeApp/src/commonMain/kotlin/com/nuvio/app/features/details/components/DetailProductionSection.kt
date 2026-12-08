@@ -2,12 +2,14 @@ package com.nuvio.app.features.details.components
 
 import com.nuvio.app.core.ui.remoteNavigationTarget
 import com.nuvio.app.core.ui.remoteNavigationGroup
+import com.nuvio.app.core.ui.nuvio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
@@ -37,6 +41,7 @@ fun DetailProductionSection(
     meta: MetaDetails,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
+    large: Boolean = false,
     onCompanyClick: ((MetaCompany, String) -> Unit)? = null,
 ) {
     val isSeriesLike = meta.type == "series" || meta.videos.any { it.season != null || it.episode != null }
@@ -50,7 +55,10 @@ fun DetailProductionSection(
 
     val entityKind = if (isNetworkSource) "network" else "company"
 
-    val displayItems = if (isSeriesLike) {
+    // The Networks lens has room for every entry, logo or not; the inline section keeps six.
+    val displayItems = if (large) {
+        sourceItems
+    } else if (isSeriesLike) {
         sourceItems.take(6)
     } else {
         val logosOnly = sourceItems.filter { !it.logo.isNullOrBlank() }
@@ -86,19 +94,24 @@ fun DetailProductionSection(
 
             FlowRow(
                 modifier = Modifier.remoteNavigationGroup(rememberRow = true),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (large) 20.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (large) 20.dp else 8.dp),
             ) {
                 displayItems.forEach { item ->
-                    ProductionChip(
-                        item = item,
-                        chipHeight = chipHeight,
-                        logoWidth = logoWidth,
-                        logoHeight = logoHeight,
-                        onClick = if (onCompanyClick != null && item.tmdbId != null) {
-                            { onCompanyClick(item, entityKind) }
-                        } else null,
-                    )
+                    val onClick = if (onCompanyClick != null && item.tmdbId != null) {
+                        { onCompanyClick(item, entityKind) }
+                    } else null
+                    if (large) {
+                        LargeProductionCard(item = item, onClick = onClick)
+                    } else {
+                        ProductionChip(
+                            item = item,
+                            chipHeight = chipHeight,
+                            logoWidth = logoWidth,
+                            logoHeight = logoHeight,
+                            onClick = onClick,
+                        )
+                    }
                 }
             }
         }
@@ -143,6 +156,58 @@ private fun ProductionChip(
                 color = ProductionTextColor,
             )
         }
+    }
+}
+
+/** Enhanced Networks lens: a wide logo card with the name underneath. */
+@Composable
+private fun LargeProductionCard(
+    item: MetaCompany,
+    onClick: (() -> Unit)?,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier.width(208.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .then(if (onClick != null) Modifier.remoteNavigationTarget(shape = shape, onSelect = onClick) else Modifier)
+                .clip(shape)
+                .background(color = ProductionChipBackground)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!item.logo.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.logo,
+                    contentDescription = item.name,
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ProductionTextColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Text(
+            text = item.name,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.nuvio.colors.textPrimary.copy(alpha = 0.86f),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

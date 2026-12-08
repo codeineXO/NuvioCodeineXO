@@ -26,6 +26,7 @@ internal class PosterShelfController(
     private val scope: CoroutineScope,
     private val allowSidebarEntry: Boolean = true,
     private val precedingPosterVisible: Boolean = false,
+    private val releaseRight: Boolean = false,
 ) {
     var keys: List<Any> by mutableStateOf(emptyList())
         private set
@@ -109,7 +110,8 @@ internal class PosterShelfController(
             } else {
                 session.moveFocus(source.route, direction, source.manager)
                 val destination = session.focusedTarget
-                if (destination?.shelfItem?.controller !== this && destination?.role != RemoteNavigationRole.Sidebar) {
+                // A shelf with controls after it ([releaseRight]) lets focus leave to them.
+                if (!releaseRight && destination?.shelfItem?.controller !== this && destination?.role != RemoteNavigationRole.Sidebar) {
                     source.requester.requestFocus()
                 }
             }
@@ -193,12 +195,13 @@ internal fun rememberPosterShelfController(
     keys: List<Any>,
     allowSidebarEntry: Boolean = true,
     precedingPosterVisible: Boolean = false,
+    releaseRight: Boolean = false,
 ): PosterShelfController? {
     val session = LocalRemoteNavigation.current ?: return null
     val active = LocalScreenActive.current
     val scope = rememberCoroutineScope()
-    val controller = remember(state, session, allowSidebarEntry, precedingPosterVisible) {
-        PosterShelfController(state, session, scope, allowSidebarEntry, precedingPosterVisible)
+    val controller = remember(state, session, allowSidebarEntry, precedingPosterVisible, releaseRight) {
+        PosterShelfController(state, session, scope, allowSidebarEntry, precedingPosterVisible, releaseRight)
     }
     SideEffect { controller.updateKeys(keys) }
     DisposableEffect(controller, active) {

@@ -1,5 +1,8 @@
 package com.nuvio.app.features.details
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,6 +30,8 @@ import com.nuvio.app.core.ui.navigationGlass
 import com.nuvio.app.core.ui.navigationGlassFeedback
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.remoteNavigationTarget
+import com.nuvio.app.core.ui.RemoteNavigationFocusDestination
+import com.nuvio.app.core.ui.remoteNavigationFocusDestination
 import com.nuvio.app.core.ui.isRemoteKeyboardNavigationActive
 import com.nuvio.app.core.ui.LocalRemoteNavigation
 import com.nuvio.app.core.ui.LocalRemoteVerticalNavigationGroup
@@ -48,6 +53,10 @@ internal fun MetadataInfoPanel(
     pluginResolutions: List<PluginIdResolution> = emptyList(),
     showPluginRequest: Boolean = false,
     savedMetadata: MetadataSnapshot? = null,
+    /** Open, without the glass panel or its toggle, rows split by hairlines like the Details section. */
+    plain: Boolean = false,
+    /** Where Down from the lens tabs lands: the copy button of the metadata ID row. */
+    copyFocus: RemoteNavigationFocusDestination? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val headerInteraction = remember { MutableInteractionSource() }
@@ -55,7 +64,7 @@ internal fun MetadataInfoPanel(
     val keyboardNavigation = isRemoteKeyboardNavigationActive
     val navigationSession = LocalRemoteNavigation.current
     val verticalGroup = remember(requestedId, playbackId) { Any() }
-    var expanded by rememberSaveable(requestedId, playbackId) { mutableStateOf(false) }
+    var expanded by rememberSaveable(requestedId, playbackId) { mutableStateOf(plain) }
     val unknown = stringResource(Res.string.generic_unknown)
     val currentSnapshot = meta?.metadataSnapshotOrNull()
     val snapshot = currentSnapshot ?: savedMetadata
@@ -76,14 +85,20 @@ internal fun MetadataInfoPanel(
                     if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
                 }
             }.focusGroup()
-            .navigationGlass(shape = tokens.shapes.compactCard, panel = true, backgroundOnly = true),
+            .then(if (plain) Modifier else Modifier.navigationGlass(shape = tokens.shapes.compactCard, panel = true, backgroundOnly = true)),
         shape = tokens.shapes.compactCard,
         color = Color.Transparent,
         contentColor = tokens.colors.textPrimary,
     ) {
-        CompositionLocalProvider(LocalRemoteVerticalNavigationGroup provides verticalGroup) {
-            Column(Modifier.padding(NuvioTokens.Space.s12), verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4)) {
-                TextButton(
+        CompositionLocalProvider(
+            LocalRemoteVerticalNavigationGroup provides verticalGroup,
+            LocalMetadataPlainRows provides plain,
+        ) {
+            Column(
+                Modifier.padding(if (plain) 0.dp else NuvioTokens.Space.s12),
+                verticalArrangement = Arrangement.spacedBy(if (plain) 0.dp else NuvioTokens.Space.s4),
+            ) {
+                if (!plain) TextButton(
                     onClick = {
                         expanded = !expanded
                         if (navigationSession?.keyboard != true) focusManager.clearFocus()
@@ -104,17 +119,17 @@ internal fun MetadataInfoPanel(
                     )
                 }
                 if (!compact) {
-                    MetadataInfoRow(stringResource(Res.string.metadata_info_source), provenance.sourceName ?: unknown)
+                    MetadataInfoRow(stringResource(Res.string.metadata_info_source), provenance.sourceName ?: unknown, first = true)
                     MetadataInfoRow(stringResource(Res.string.metadata_info_provider), provider)
-                    MetadataInfoRow(stringResource(Res.string.metadata_info_id), metadataId, copyable = true)
+                    MetadataInfoRow(stringResource(Res.string.metadata_info_id), metadataId, copyable = true, copyFocus = copyFocus)
                 }
                 if (expanded) {
                     Column(
                         modifier = if (compact) Modifier.heightIn(max = 220.dp).nuvioVerticalScroll(rememberScrollState()) else Modifier,
-                        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4),
+                        verticalArrangement = Arrangement.spacedBy(if (plain) 0.dp else NuvioTokens.Space.s4),
                     ) {
                         if (compact) {
-                            MetadataInfoRow(stringResource(Res.string.metadata_info_source), provenance.sourceName ?: unknown)
+                            MetadataInfoRow(stringResource(Res.string.metadata_info_source), provenance.sourceName ?: unknown, first = true)
                             MetadataInfoRow(stringResource(Res.string.metadata_info_provider), provider)
                             MetadataInfoRow(stringResource(Res.string.metadata_info_id), metadataId, true)
                         }
@@ -165,13 +180,39 @@ internal fun MetadataInfoPanel(
 }
 
 @Composable
-private fun MetadataInfoRow(label: String, value: String, copyable: Boolean = false) {
+private fun MetadataInfoRow(
+    label: String,
+    value: String,
+    copyable: Boolean = false,
+    first: Boolean = false,
+    copyFocus: RemoteNavigationFocusDestination? = null,
+) {
     val tokens = MaterialTheme.nuvio
     val copyInteraction = remember { MutableInteractionSource() }
     val clipboard = LocalClipboardManager.current
     val copied = stringResource(Res.string.metadata_info_copied)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
-        Column(Modifier.weight(1f)) {
+    val plain = LocalMetadataPlainRows.current
+    if (plain && !first) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)))
+    }
+    Row(
+        Modifier.fillMaxWidth().then(if (plain) Modifier.heightIn(min = 44.dp).padding(vertical = 4.dp) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (plain) {
+            // Same label column and type as the Details section's rows.
+            Text(
+                label,
+                modifier = Modifier.width(176.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                fontWeight = FontWeight.SemiBold,
+            )
+            SelectionContainer(Modifier.weight(1f).padding(start = NuvioTokens.Space.s8)) {
+                Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            }
+        } else Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = tokens.colors.textSecondary)
             SelectionContainer { Text(value, style = MaterialTheme.typography.bodySmall) }
         }
@@ -179,6 +220,7 @@ private fun MetadataInfoRow(label: String, value: String, copyable: Boolean = fa
             clipboard.setText(AnnotatedString(value))
             NuvioToastController.show(copied)
         }, modifier = Modifier.size(NuvioTokens.Space.s40)
+            .remoteNavigationFocusDestination(copyFocus)
             .remoteNavigationTarget(shape = tokens.shapes.avatar, verticalOnly = true, onSelect = {
                 clipboard.setText(AnnotatedString(value))
                 NuvioToastController.show(copied)
@@ -190,3 +232,6 @@ private fun MetadataInfoRow(label: String, value: String, copyable: Boolean = fa
         }
     }
 }
+
+/** Plain panel rows: Details-style label column, hairlines between rows. */
+private val LocalMetadataPlainRows = staticCompositionLocalOf { false }

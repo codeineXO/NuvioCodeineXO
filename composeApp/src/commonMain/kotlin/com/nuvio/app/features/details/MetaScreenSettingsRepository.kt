@@ -82,7 +82,7 @@ data class MetaScreenSettingsUiState(
     val cinematicBackground: Boolean = MetaScreenBackgroundMode.Default.usesBackdropBackground,
     val heroTrailerPlayback: Boolean = false,
     val tabLayout: Boolean = false,
-    val episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal,
+    val episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Enhanced,
     val blurUnwatchedEpisodes: Boolean = false,
     val unblurEpisodesOnHover: Boolean = false,
     val posterTransitionEnabled: Boolean = false,
@@ -141,7 +141,7 @@ private data class StoredMetaScreenSettingsPayload(
     val heroTrailerPlayback: Boolean = false,
     @SerialName("tvStyleLayout")
     val tabLayout: Boolean = false,
-    val episodeCardStyle: String = "horizontal",
+    val episodeCardStyle: String = "enhanced",
     @SerialName("blur_unwatched_episodes")
     val blurUnwatchedEpisodes: Boolean = false,
     @SerialName("unblur_episodes_on_hover")
@@ -228,7 +228,7 @@ object MetaScreenSettingsRepository {
     private var backgroundMode: MetaScreenBackgroundMode = MetaScreenBackgroundMode.Default
     private var heroTrailerPlayback: Boolean = false
     private var tabLayout: Boolean = false
-    private var episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal
+    private var episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Enhanced
     private var blurUnwatchedEpisodes: Boolean = false
     private var unblurEpisodesOnHover: Boolean = false
     private var showOverallRatings: Boolean = true
@@ -252,7 +252,7 @@ object MetaScreenSettingsRepository {
                 heroTrailerPlayback = parsed.heroTrailerPlayback
                 tabLayout = parsed.tabLayout
                 episodeCardStyle = MetaEpisodeCardStyle.parse(parsed.episodeCardStyle)
-                    ?: MetaEpisodeCardStyle.Horizontal
+                    ?: MetaEpisodeCardStyle.Enhanced
                 blurUnwatchedEpisodes = parsed.blurUnwatchedEpisodes
                 unblurEpisodesOnHover = parsed.unblurEpisodesOnHover
                 posterTransitionEnabled = parsed.posterTransitionEnabled
@@ -277,7 +277,7 @@ object MetaScreenSettingsRepository {
         backgroundMode = MetaScreenBackgroundMode.Default
         heroTrailerPlayback = false
         tabLayout = false
-        episodeCardStyle = MetaEpisodeCardStyle.Horizontal
+        episodeCardStyle = MetaEpisodeCardStyle.Enhanced
         blurUnwatchedEpisodes = false
         unblurEpisodesOnHover = false
         posterTransitionEnabled = false
@@ -381,7 +381,7 @@ object MetaScreenSettingsRepository {
         backgroundMode = MetaScreenBackgroundMode.Default
         heroTrailerPlayback = false
         tabLayout = false
-        episodeCardStyle = MetaEpisodeCardStyle.Horizontal
+        episodeCardStyle = MetaEpisodeCardStyle.Enhanced
         blurUnwatchedEpisodes = false
         unblurEpisodesOnHover = false
         posterTransitionEnabled = false
@@ -395,7 +395,7 @@ object MetaScreenSettingsRepository {
         cinematicBackground: Boolean,
         heroTrailerPlayback: Boolean = false,
         tabLayout: Boolean,
-        episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal,
+        episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Enhanced,
         blurUnwatchedEpisodes: Boolean = false,
         backgroundMode: MetaScreenBackgroundMode? = null,
         posterTransitionEnabled: Boolean = false,
@@ -437,7 +437,7 @@ object MetaScreenSettingsRepository {
         backgroundMode = MetaScreenBackgroundMode.Default
         heroTrailerPlayback = false
         tabLayout = false
-        episodeCardStyle = MetaEpisodeCardStyle.Horizontal
+        episodeCardStyle = MetaEpisodeCardStyle.Enhanced
         blurUnwatchedEpisodes = false
         unblurEpisodesOnHover = false
         posterTransitionEnabled = false

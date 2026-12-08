@@ -27,3 +27,10 @@ internal expect fun NuvioDesktopVerticalScrollbar(
     modifier: Modifier = Modifier,
     backgroundColor: Color? = null,
 )
+
+/** Thin scrollbar under a horizontal row; nothing on touch platforms. */
+@Composable
+internal expect fun NuvioDesktopHorizontalScrollbar(
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+)

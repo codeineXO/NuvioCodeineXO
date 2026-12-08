@@ -27,3 +27,9 @@ internal actual fun NuvioDesktopVerticalScrollbar(
     modifier: Modifier,
     backgroundColor: Color?,
 ) = Unit
+
+@Composable
+internal actual fun NuvioDesktopHorizontalScrollbar(
+    state: LazyListState,
+    modifier: Modifier,
+) = Unit

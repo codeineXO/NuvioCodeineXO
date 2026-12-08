@@ -1,11 +1,18 @@
 package com.nuvio.app.features.details.components
 
+import androidx.compose.ui.draw.clipToBounds
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.TrailerVolumeControl
 import com.nuvio.app.core.ui.remoteNavigationTarget
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,11 +55,13 @@ import com.nuvio.app.core.ui.navigationGlassSource
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
@@ -80,6 +89,11 @@ import com.nuvio.app.core.ui.expandingWideArtworkWidthDp
 import com.nuvio.app.core.ui.WideDesktopViewportAspectRatio
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.formatRuntimeFromMinutes
+import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import nuvio.composeapp.generated.resources.streams_episode_badge
+import kotlin.math.roundToInt
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.detail_logo_content_description
@@ -96,6 +110,10 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val EnhancedDetailArtworkScrimAlpha = 0.60f
+
+// Lens pages push the stage back: artwork blurs to this radius and gains this much extra scrim.
+private const val EnhancedLensBlurRadiusDp = 28f
+private const val EnhancedLensExtraScrimAlpha = 0.18f
 
 @Composable
 internal fun EnhancedDetailPage(
@@ -129,6 +147,9 @@ fun DesktopDetailBackdrop(
     onHeroTrailerError: () -> Unit,
     modifier: Modifier = Modifier,
     backdropPlaceholder: Painter? = null,
+    highlightImageUrl: String? = null,
+    lensDepth: () -> Float = { 0f },
+    clearScrim: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val sideGradientColor = heroGradientColor ?: colorScheme.background
@@ -145,7 +166,7 @@ fun DesktopDetailBackdrop(
     )
     // Enhanced flat scrim clears while the trailer is actually playing so the video reads clean.
     val enhancedScrimAlpha by animateFloatAsState(
-        targetValue = if (heroTrailerReady && heroTrailerPlayWhenReady) 0f else 1f,
+        targetValue = if (clearScrim || (heroTrailerReady && heroTrailerPlayWhenReady)) 0f else 1f,
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "desktop_detail_enhanced_scrim_alpha",
     )
@@ -171,7 +192,15 @@ fun DesktopDetailBackdrop(
                 .width(backdropWidth)
                 .fillMaxHeight()
         }
-        val artworkModifier = if (blurBackdrop) backdropModifier.blur(30.dp) else backdropModifier
+        val artworkModifier = if (blurBackdrop) {
+            backdropModifier.blur(30.dp)
+        } else {
+            // Read in the layer block so the depth animation only redraws, never recomposes.
+            backdropModifier.graphicsLayer {
+                val radius = lensDepth() * EnhancedLensBlurRadiusDp.dp.toPx()
+                renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Clamp) else null
+            }
+        }
         val bottomSpreadStrength = ((21f / 9f - aspectRatio) / (5f / 9f)).coerceIn(0f, 1f)
         val baseSideFade = Brush.horizontalGradient(
             colorStops = arrayOf(
@@ -215,13 +244,36 @@ fun DesktopDetailBackdrop(
             )
         }
 
+        // Enhanced: the highlighted episode's still takes over the stage while the rail has focus.
+        Crossfade(
+            targetState = highlightImageUrl,
+            animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
+            modifier = artworkModifier.navigationGlassSource(zIndex = 0.3f, enabled = enableGlassSource),
+            label = "desktop_detail_highlight_backdrop",
+        ) { url ->
+            if (url != null) {
+                AsyncImage(
+                    model = rememberArtworkRequest(url, ArtworkRole.Backdrop),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = BiasAlignment(0f, DesktopBackdropVerticalBias),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
+
         if (removeSideFade) {
             Box(
                 modifier = backdropModifier
                     .navigationGlassSource(zIndex = 0.5f, enabled = enableGlassSource)
                     // Flat scrim matching the stream selection backdrop so the hand-off reads as one surface.
                     .drawBehind {
-                        drawRect(Color.Black.copy(alpha = EnhancedDetailArtworkScrimAlpha * enhancedScrimAlpha))
+                        drawRect(
+                            Color.Black.copy(
+                                alpha = (EnhancedDetailArtworkScrimAlpha * enhancedScrimAlpha + EnhancedLensExtraScrimAlpha * lensDepth())
+                                    .coerceAtMost(1f),
+                            ),
+                        )
                     },
             )
         } else {
@@ -277,6 +329,11 @@ fun DesktopDetailHero(
     isEnhanced: Boolean = false,
     onPlayDown: (suspend () -> Unit)? = null,
     logoPlaceholder: Painter? = null,
+    playSubLabel: String? = null,
+    playProgress: Float? = null,
+    highlightedEpisode: MetaVideo? = null,
+    highlightedEpisodeRating: Double? = null,
+    onCinemaClick: (() -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
@@ -310,82 +367,119 @@ fun DesktopDetailHero(
                     bottom = if (compact) space.s8 else space.s40,
                 ),
         ) {
-            if (logoPlaceholder != null) {
-                Image(
-                    painter = logoPlaceholder,
-                    contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                    modifier = Modifier.widthIn(max = 560.dp).height(120.dp),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                )
-            } else if (logoUrl != null && !logoLoadError) {
-                AsyncImage(
-                    model = logoUrl,
-                    contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .height(120.dp),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    onError = { logoLoadError = true },
-                )
-            } else {
-                Text(
-                    text = meta.name,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = NuvioTokens.Type.displayMd,
-                        lineHeight = NuvioTokens.LineHeight.displayMd,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = NuvioTokens.LetterSpacing.none,
-                    ),
-                    color = colorScheme.onBackground,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(modifier = Modifier.height(if (compact) space.s12 else space.s20))
-            DesktopHeroMetaRow(
-                meta = meta,
-                showOverallRatings = showOverallRatings && !isMdbListActive,
-                externalRatings = if (isEnhanced && isMdbListActive) meta.externalRatings else emptyList(),
+            // The series block alone sizes this box; an episode's info is drawn into the same space,
+            // so hovering the rail never moves the actions below.
+            val shownEpisode = highlightedEpisode.takeIf { isEnhanced }
+            val seriesInfoAlpha by animateFloatAsState(
+                targetValue = if (shownEpisode == null) 1f else 0f,
+                animationSpec = tween(if (shownEpisode == null) 220 else 160),
+                label = "desktop_detail_hero_series_alpha",
             )
-            if (!isEnhanced && isMdbListActive && meta.externalRatings.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
-                DetailRatingsRow(
-                    ratings = meta.externalRatings,
-                    imdbId = meta.imdbId ?: meta.id,
-                    modifier = Modifier.widthIn(max = 520.dp),
-                )
-            }
-            if (meta.genres.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
-                Text(
-                    text = meta.genres.take(4).joinToString(" \u2022 "),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = NuvioTokens.Type.bodyMd,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = NuvioTokens.LetterSpacing.none,
-                    ),
-                    color = if (isEnhanced) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            meta.description?.takeIf { it.isNotBlank() }?.let { synopsis ->
-                Spacer(modifier = Modifier.height(if (compact) space.s10 else space.s16))
-                ExpandableDescription(
-                    text = synopsis,
-                    collapsedMaxLines = if (compact) 3 else 4,
-                    // Right edge matches the action row (Add to Library), shuffle or not.
-                    modifier = Modifier.widthIn(max = 520.dp),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = if (isEnhanced) NuvioTokens.Type.bodyMd else NuvioTokens.Type.bodyLg,
-                        lineHeight = if (isEnhanced) NuvioTokens.LineHeight.bodyMd else NuvioTokens.LineHeight.bodyLg,
-                        letterSpacing = NuvioTokens.LetterSpacing.none,
-                        textAlign = TextAlign.Justify,
-                    ),
-                    color = colorScheme.onSurface,
-                )
+            Box(modifier = if (isEnhanced) Modifier.heightIn(min = 220.dp) else Modifier) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .graphicsLayer { alpha = seriesInfoAlpha },
+                ) {
+                    run {
+                        if (logoPlaceholder != null) {
+                            Image(
+                                painter = logoPlaceholder,
+                                contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                                modifier = Modifier.widthIn(max = 560.dp).height(120.dp),
+                                alignment = Alignment.CenterStart,
+                                contentScale = ContentScale.Fit,
+                            )
+                        } else if (logoUrl != null && !logoLoadError) {
+                            AsyncImage(
+                                model = logoUrl,
+                                contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                                modifier = Modifier
+                                    .widthIn(max = 560.dp)
+                                    .height(120.dp),
+                                alignment = Alignment.CenterStart,
+                                contentScale = ContentScale.Fit,
+                                onError = { logoLoadError = true },
+                            )
+                        } else {
+                            Text(
+                                text = meta.name,
+                                style = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = NuvioTokens.Type.displayMd,
+                                    lineHeight = NuvioTokens.LineHeight.displayMd,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = NuvioTokens.LetterSpacing.none,
+                                ),
+                                color = colorScheme.onBackground,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(if (compact) space.s12 else space.s20))
+                        DesktopHeroMetaRow(
+                            meta = meta,
+                            showOverallRatings = showOverallRatings && !isMdbListActive,
+                            externalRatings = if (isEnhanced && isMdbListActive) meta.externalRatings else emptyList(),
+                            ratingsOnNewLine = isEnhanced,
+                        )
+                        if (!isEnhanced && isMdbListActive && meta.externalRatings.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
+                            DetailRatingsRow(
+                                ratings = meta.externalRatings,
+                                imdbId = meta.imdbId ?: meta.id,
+                                modifier = Modifier.widthIn(max = 520.dp),
+                            )
+                        }
+                        if (meta.genres.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
+                            Text(
+                                text = meta.genres.take(4).joinToString(" \u2022 "),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = NuvioTokens.Type.bodyMd,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = NuvioTokens.LetterSpacing.none,
+                                ),
+                                color = if (isEnhanced) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        meta.description?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                            Spacer(modifier = Modifier.height(if (compact) space.s10 else space.s16))
+                            ExpandableDescription(
+                                text = synopsis,
+                                collapsedMaxLines = if (compact) 3 else 4,
+                                // Right edge matches the action row (Add to Library), shuffle or not.
+                                modifier = Modifier.widthIn(max = 520.dp),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = if (isEnhanced) NuvioTokens.Type.bodyMd else NuvioTokens.Type.bodyLg,
+                                    lineHeight = if (isEnhanced) NuvioTokens.LineHeight.bodyMd else NuvioTokens.LineHeight.bodyLg,
+                                    letterSpacing = NuvioTokens.LetterSpacing.none,
+                                    textAlign = TextAlign.Justify,
+                                ),
+                                color = colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                if (isEnhanced) {
+                    AnimatedContent(
+                        targetState = shownEpisode,
+                        contentKey = { it?.id },
+                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                        modifier = Modifier.matchParentSize(),
+                        label = "desktop_detail_hero_focus",
+                    ) { episode ->
+                        if (episode != null) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().clipToBounds(),
+                                verticalArrangement = Arrangement.Bottom,
+                            ) {
+                                DesktopHeroEpisodeInfo(episode = episode, rating = highlightedEpisodeRating, compact = compact)
+                            }
+                        }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(if (compact) space.s16 else space.s28))
             val shuffleAction = onShuffleClick?.let { onClick ->
@@ -401,9 +495,12 @@ fun DesktopDetailHero(
                 modifier = Modifier.widthIn(max = 520.dp),
                 playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
                 playEnabled = isPrimaryPlayEnabled,
-                pinnedAction = shuffleAction?.takeIf { shuffleEnabled },
+                playSubLabel = playSubLabel,
+                playProgress = playProgress,
+                pinnedAction = shuffleAction?.takeIf { shuffleEnabled && !isEnhanced },
+                style = if (isEnhanced) DetailActionStyle.Hero else DetailActionStyle.Default,
                 secondaryActions = buildList {
-                    if (!shuffleEnabled) shuffleAction?.let(::add)
+                    if (!shuffleEnabled && !isEnhanced) shuffleAction?.let(::add)
                     add(DetailSecondaryAction(
                         label = if (isWatched) {
                             stringResource(Res.string.hero_mark_unwatched)
@@ -433,6 +530,8 @@ fun DesktopDetailHero(
                         onClick = onSaveClick,
                         onLongClick = onSaveLongClick,
                     ))
+                    // The enhanced hero keeps shuffle last, after watched and library.
+                    if (isEnhanced) shuffleAction?.let(::add)
                 },
                 isTablet = true,
                 onPlayClick = onPlayClick,
@@ -440,13 +539,10 @@ fun DesktopDetailHero(
             )
         }
 
-        if (heroTrailerToggleAvailable || heroTrailerSourceUrl != null) {
-            TrailerVolumeControl(
-                muted = heroTrailerMuted,
-                onMutedChange = { if (it != heroTrailerMuted) onHeroTrailerMuteToggle() },
-                autoplayEnabled = heroTrailerAutoplay,
-                onAutoplayChange = onHeroTrailerAutoplayChange,
-                showMute = heroTrailerAutoplay && heroTrailerSourceUrl != null && heroTrailerReady,
+        val showTrailerControl = heroTrailerToggleAvailable || heroTrailerSourceUrl != null
+        val cinemaClick = onCinemaClick.takeIf { isEnhanced }
+        if (showTrailerControl || cinemaClick != null) {
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
@@ -454,9 +550,125 @@ fun DesktopDetailHero(
                         top = desktopBackButtonTopPadding,
                         end = desktopBackButtonStartPadding,
                     ),
-            )
+                horizontalArrangement = Arrangement.spacedBy(space.s10),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cinemaClick?.let { EnhancedCinemaButton(onClick = it) }
+                if (showTrailerControl) {
+                    TrailerVolumeControl(
+                        muted = heroTrailerMuted,
+                        onMutedChange = { if (it != heroTrailerMuted) onHeroTrailerMuteToggle() },
+                        autoplayEnabled = heroTrailerAutoplay,
+                        onAutoplayChange = onHeroTrailerAutoplayChange,
+                        showMute = heroTrailerAutoplay && heroTrailerSourceUrl != null && heroTrailerReady,
+                    )
+                }
+            }
         }
 
+    }
+}
+
+/** Play plus save, sized for the enhanced lens page header. */
+@Composable
+internal fun EnhancedLensHeaderActions(
+    playButtonLabel: String,
+    isPrimaryPlayEnabled: Boolean,
+    playSubLabel: String?,
+    playProgress: Float?,
+    isSaved: Boolean,
+    onPlayClick: () -> Unit,
+    onPlayLongClick: (() -> Unit)?,
+    onSaveClick: () -> Unit,
+    onSaveLongClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    onPlayDown: (suspend () -> Unit)? = null,
+) {
+    DetailActionButtons(
+        modifier = modifier,
+        style = DetailActionStyle.HeroCompact,
+        playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
+        playEnabled = isPrimaryPlayEnabled,
+        playSubLabel = playSubLabel,
+        playProgress = playProgress,
+        secondaryActions = listOf(
+            DetailSecondaryAction(
+                label = stringResource(if (isSaved) Res.string.hero_remove_from_library else Res.string.hero_add_to_library),
+                icon = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                isActive = isSaved,
+                onClick = onSaveClick,
+                onLongClick = onSaveLongClick,
+            ),
+        ),
+        isTablet = true,
+        onPlayClick = onPlayClick,
+        onPlayLongClick = onPlayLongClick,
+        onPlayDown = onPlayDown,
+    )
+}
+
+@Composable
+private fun DesktopHeroEpisodeInfo(
+    episode: MetaVideo,
+    rating: Double?,
+    compact: Boolean,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val space = NuvioTokens.Space
+    val season = episode.season
+    val number = episode.episode
+    if (season != null && number != null) {
+        Text(
+            text = stringResource(Res.string.streams_episode_badge, season, number),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = NuvioTokens.LetterSpacing.none,
+            ),
+            color = colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.height(space.s8))
+    }
+    Text(
+        text = episode.title,
+        style = MaterialTheme.typography.displayLarge.copy(
+            fontSize = NuvioTokens.Type.displaySm,
+            lineHeight = NuvioTokens.LineHeight.displaySm,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = NuvioTokens.LetterSpacing.none,
+        ),
+        color = colorScheme.onBackground,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    val metaItems = listOfNotNull(
+        episode.released?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay),
+        episode.runtime?.takeIf { it > 0 }?.let(::formatRuntimeFromMinutes),
+    )
+    val ratingLabel = rating?.takeIf { it > 0.0 }?.let { ((it * 10).roundToInt() / 10.0).toString() }
+    if (metaItems.isNotEmpty() || ratingLabel != null) {
+        Spacer(modifier = Modifier.height(if (compact) space.s12 else space.s20))
+        DesktopHeroMetaRow(
+            metaItems = metaItems,
+            ageRating = null,
+            imdbRating = ratingLabel,
+            imdbId = episode.imdbId,
+        )
+    }
+    episode.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+        Spacer(modifier = Modifier.height(if (compact) space.s10 else space.s16))
+        Text(
+            text = overview,
+            modifier = Modifier.widthIn(max = 520.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = NuvioTokens.Type.bodyMd,
+                lineHeight = NuvioTokens.LineHeight.bodyMd,
+                letterSpacing = NuvioTokens.LetterSpacing.none,
+                textAlign = TextAlign.Justify,
+            ),
+            color = colorScheme.onSurface,
+            maxLines = if (compact) 3 else 4,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -465,6 +677,7 @@ private fun DesktopHeroMetaRow(
     meta: MetaDetails,
     showOverallRatings: Boolean,
     externalRatings: List<MetaExternalRating>,
+    ratingsOnNewLine: Boolean = false,
 ) {
     val metaItems = buildList {
         desktopYearLabel(meta)?.let(::add)
@@ -481,6 +694,7 @@ private fun DesktopHeroMetaRow(
         imdbRating = validImdbRating.takeIf { showOverallRatings },
         imdbId = meta.imdbId ?: meta.id,
         externalRatings = externalRatings,
+        ratingsOnNewLine = ratingsOnNewLine,
         trailingContent = {
             if (ratingState.isAvailable) {
                 DetailRating(
@@ -502,10 +716,46 @@ internal fun DesktopHeroMetaRow(
     modifier: Modifier = Modifier,
     externalRatings: List<MetaExternalRating> = emptyList(),
     trailingContent: @Composable () -> Unit = {},
+    ratingsOnNewLine: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
     val opacity = NuvioTokens.Opacity
+    val hasRatings = externalRatings.isNotEmpty() || imdbRating != null
+    val ratings: @Composable () -> Unit = {
+        if (externalRatings.isNotEmpty()) {
+            DetailRatingsRow(ratings = externalRatings, imdbId = imdbId)
+        } else if (imdbRating != null) {
+            val imdbTextStyle = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.sp,
+            )
+            ClickableRatingBadge(url = formatImdbTitleUrl(imdbId)) {
+                ImdbRatingSourceLabel(
+                    storeTextStyle = imdbTextStyle,
+                    storeTextColor = ImdbYellow,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = imdbRating,
+                    style = imdbTextStyle,
+                    color = ImdbYellow,
+                )
+            }
+        }
+    }
+    if (ratingsOnNewLine && hasRatings) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space.s10)) {
+            DesktopHeroMetaRow(
+                metaItems = metaItems,
+                ageRating = ageRating,
+                imdbRating = null,
+                trailingContent = trailingContent,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) { ratings() }
+        }
+        return
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -544,26 +794,7 @@ internal fun DesktopHeroMetaRow(
                 )
             }
         }
-        if (externalRatings.isNotEmpty()) {
-            DetailRatingsRow(ratings = externalRatings, imdbId = imdbId)
-        } else if (imdbRating != null) {
-            val imdbTextStyle = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp,
-            )
-            ClickableRatingBadge(url = formatImdbTitleUrl(imdbId)) {
-                ImdbRatingSourceLabel(
-                    storeTextStyle = imdbTextStyle,
-                    storeTextColor = ImdbYellow,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = imdbRating,
-                    style = imdbTextStyle,
-                    color = ImdbYellow,
-                )
-            }
-        }
+        ratings()
         trailingContent()
     }
 }

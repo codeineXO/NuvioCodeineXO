@@ -12,8 +12,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
@@ -103,6 +108,8 @@ fun DetailActionButtons(
     modifier: Modifier = Modifier,
     playLabel: String = stringResource(Res.string.action_play),
     playEnabled: Boolean = true,
+    playSubLabel: String? = null,
+    playProgress: Float? = null,
     pinnedAction: DetailSecondaryAction? = null,
     secondaryActions: List<DetailSecondaryAction> = emptyList(),
     alwaysShowSecondaryActions: Boolean = true,
@@ -111,7 +118,23 @@ fun DetailActionButtons(
     onPlayClick: () -> Unit = {},
     onPlayLongClick: (() -> Unit)? = null,
     onPlayDown: (suspend () -> Unit)? = null,
+    style: DetailActionStyle = DetailActionStyle.Default,
 ) {
+    if (style != DetailActionStyle.Default) {
+        EnhancedHeroActionButtons(
+            modifier = modifier,
+            playLabel = playLabel,
+            playEnabled = playEnabled,
+            playSubLabel = playSubLabel,
+            playProgress = playProgress,
+            actions = listOfNotNull(pinnedAction) + secondaryActions,
+            compact = style == DetailActionStyle.HeroCompact,
+            onPlayClick = onPlayClick,
+            onPlayLongClick = onPlayLongClick,
+            onPlayDown = onPlayDown,
+        )
+        return
+    }
     val playPainter = appIconPainter(AppIconResource.PlayerPlay)
     val buttonHeight = if (isTablet) 56.dp else 52.dp
     val iconButtonSize = buttonHeight
@@ -185,29 +208,52 @@ fun DetailActionButtons(
                 color = Color.White.copy(alpha = if (playEnabled) 1f else 0.38f),
                 contentColor = Color.Black.copy(alpha = if (playEnabled) 1f else 0.6f),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(buttonHeight),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = playPainter,
-                        contentDescription = null,
-                        modifier = Modifier.size(if (isTablet) 20.dp else 18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = playLabel,
-                        style = if (isTablet) {
-                            MaterialTheme.typography.titleMedium
-                        } else {
-                            MaterialTheme.typography.titleSmall
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Box(modifier = Modifier.fillMaxWidth().height(buttonHeight)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(buttonHeight),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = playPainter,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (isTablet) 20.dp else 18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = playLabel,
+                                style = if (isTablet) {
+                                    MaterialTheme.typography.titleMedium
+                                } else {
+                                    MaterialTheme.typography.titleSmall
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            playSubLabel?.takeIf { playEnabled }?.let { sub ->
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LocalContentColor.current.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    playProgress?.takeIf { playEnabled && it > 0f }?.let { fraction ->
+                        // Resume progress drawn into the button itself, like a continue-watching card.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                .height(4.dp)
+                                .background(Color.Black.copy(alpha = 0.35f)),
+                        )
+                    }
                 }
             }
 
@@ -499,4 +545,198 @@ private fun detailActionContainerColor(active: Boolean): Color =
 private fun detailActionContentColor(active: Boolean): Color {
     if (!active) return Color.Black
     return if (MaterialTheme.nuvio.colors.accent.luminance() > 0.5f) Color.Black else Color.White
+}
+
+/** Look of [DetailActionButtons]: the stretched default, or the enhanced hero's pill and ringed circles. */
+enum class DetailActionStyle { Default, Hero, HeroCompact }
+
+/** The mock's play fill: a fixed warm yellow with near-black text. */
+private val HeroPlayFill = Color(0xFFE8A91C)
+
+private val HeroCircleFill = Color(0xFF0D0D0D).copy(alpha = 0.45f)
+private val HeroCircleBorder = Color.White.copy(alpha = 0.18f)
+
+/**
+ * Enhanced hero actions: a white play pill sized to its label (sub-label underneath, or inline when
+ * [compact]) with resume progress along its foot, then each action as its own ringed glass circle.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun EnhancedHeroActionButtons(
+    modifier: Modifier,
+    playLabel: String,
+    playEnabled: Boolean,
+    playSubLabel: String?,
+    playProgress: Float?,
+    actions: List<DetailSecondaryAction>,
+    compact: Boolean,
+    onPlayClick: () -> Unit,
+    onPlayLongClick: (() -> Unit)?,
+    onPlayDown: (suspend () -> Unit)?,
+) {
+    val playHeight = if (compact) 52.dp else 56.dp
+    val circleSize = 52.dp
+    val playShape = RoundedCornerShape(50)
+    val playFocusRequester = remember { FocusRequester() }
+    var playBounds by remember { mutableStateOf<Rect?>(null) }
+    DisposableEffect(Unit) { onDispose { playBounds = null } }
+    fun openPlayMenu(pointer: Offset? = null) {
+        if (!playEnabled || onPlayLongClick == null) return
+        ActionMenuInvocationHolder.stash(ActionMenuInvocation(
+            cardBounds = playBounds,
+            pointerPosition = pointer,
+            sourceAvailable = { playBounds != null },
+            restoreFocus = { playFocusRequester.requestFocus() },
+        ))
+        onPlayLongClick()
+    }
+    val onPlayContext: (() -> Unit)? = onPlayLongClick?.takeIf { playEnabled }?.let { { openPlayMenu() } }
+    val hapticFeedback = LocalHapticFeedback.current
+    val sub = playSubLabel?.takeIf { playEnabled && it.isNotBlank() }
+
+    Row(
+        modifier = modifier
+            .remoteNavigationGroup(rememberRow = true)
+            .remoteNavigationDown(onPlayDown),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier
+                .height(playHeight)
+                .focusRequester(playFocusRequester)
+                .onGloballyPositioned { playBounds = it.boundsInRoot() }
+                .remoteNavigationTarget(
+                    shape = playShape,
+                    initialFocus = true,
+                    onSelect = onPlayClick.takeIf { playEnabled },
+                    onContext = onPlayContext,
+                    focusOutlineWidth = FocusRingWidth,
+                    focusOutlineOutset = FocusRingGap,
+                )
+                .clip(playShape)
+                .combinedClickable(
+                    enabled = playEnabled,
+                    onClick = onPlayClick,
+                    onLongClick = onPlayContext,
+                    role = Role.Button,
+                )
+                .secondaryClickAt(onPlayContext?.let { { local -> openPlayMenu(playBounds?.topLeft?.plus(local)) } }),
+            shape = playShape,
+            color = HeroPlayFill.copy(alpha = if (playEnabled) 1f else 0.38f),
+            contentColor = Color(0xFF111111).copy(alpha = if (playEnabled) 1f else 0.6f),
+        ) {
+            Box {
+                Row(
+                    // A floor on the width so a short label (Play) still reads as the main action.
+                    modifier = Modifier
+                        .height(playHeight)
+                        .widthIn(min = if (compact) 240.dp else 280.dp)
+                        .padding(start = if (compact) 22.dp else 26.dp, end = if (compact) 28.dp else 32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = appIconPainter(AppIconResource.PlayerPlay),
+                        contentDescription = null,
+                        modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+                    )
+                    if (compact) {
+                        Text(
+                            text = listOfNotNull(playLabel, sub).joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Column {
+                            Text(
+                                text = playLabel,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            sub?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LocalContentColor.current.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                playProgress?.takeIf { playEnabled && it > 0f }?.let { fraction ->
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(top = playHeight - 4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                .height(4.dp)
+                                .background(Color(0xFF111111).copy(alpha = 0.45f)),
+                        )
+                    }
+                }
+            }
+        }
+
+        actions.forEach { action ->
+            val interactionSource = remember { MutableInteractionSource() }
+            val accent = MaterialTheme.nuvio.colors.accent
+            val onAction = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                action.onClick()
+            }
+            val onActionContext = action.onLongClick?.let { longClick ->
+                {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    longClick()
+                }
+            }
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text(action.label) } },
+                state = rememberTooltipState(),
+                focusable = false,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(circleSize)
+                        .remoteNavigationTarget(
+                            shape = CircleShape,
+                            focusOutlineWidth = FocusRingWidth,
+                            focusOutlineOutset = FocusRingGap,
+                            onSelect = onAction,
+                            onContext = onActionContext,
+                        )
+                        .clip(CircleShape)
+                        .background(if (action.isActive) accent else HeroCircleFill)
+                        .border(1.dp, if (action.isActive) accent else HeroCircleBorder, CircleShape)
+                        .navigationGlassFeedback(interactionSource, CircleShape)
+                        .hoverable(interactionSource)
+                        .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.foundation.LocalIndication.current,
+                            onClick = onAction,
+                            onLongClick = onActionContext,
+                            role = Role.Button,
+                        )
+                        .secondaryClick(action.onLongClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = action.icon,
+                        contentDescription = action.label,
+                        tint = if (action.isActive) detailActionContentColor(true) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
 }

@@ -14,7 +14,26 @@ import com.nuvio.app.core.ui.rememberRemotePrimaryFocus
 import com.nuvio.app.core.ui.rememberRemoteNextSectionFocus
 import com.nuvio.app.core.ui.BindRemotePrimaryFocusReveal
 import com.nuvio.app.features.details.components.EnhancedDetailPage
-import com.nuvio.app.features.details.components.EnhancedDetailsScrollButton
+import nuvio.composeapp.generated.resources.settings_meta_episodes
+import nuvio.composeapp.generated.resources.meta_section_overview_title
+import nuvio.composeapp.generated.resources.meta_section_details_title
+import nuvio.composeapp.generated.resources.settings_meta_cast
+import nuvio.composeapp.generated.resources.settings_meta_trailers
+import nuvio.composeapp.generated.resources.meta_section_more_like_this_title
+import nuvio.composeapp.generated.resources.settings_meta_comments
+import com.nuvio.app.features.details.components.EnhancedLensTabRow
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.features.details.components.EnhancedCinemaOverlay
+import com.nuvio.app.features.details.components.EnhancedCompactHero
+import com.nuvio.app.features.details.components.EnhancedCastGrid
+import com.nuvio.app.features.details.components.EnhancedTrailerGrid
+import com.nuvio.app.features.details.components.EnhancedPosterGrid
+import com.nuvio.app.features.details.components.EnhancedReviewList
+import com.nuvio.app.features.details.components.EnhancedLensHeaderActions
+import com.nuvio.app.features.details.components.EnhancedLensTabReserve
 import com.nuvio.app.features.details.components.LocalSeasonPosterPreview
 import com.nuvio.app.features.details.components.SeasonPosterPreviewController
 import com.nuvio.app.features.details.components.SeasonPosterPreviewOverlay
@@ -27,6 +46,9 @@ import androidx.compose.foundation.layout.heightIn
 import com.nuvio.app.features.anime.AnimeFillerSettingsRepository
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
@@ -60,6 +82,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,9 +113,7 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.nuvio.app.core.ui.HorizontalWheelEvents
-import com.nuvio.app.core.ui.LocalRemoteNavigationPageBoundary
 import com.nuvio.app.core.ui.LocalRemoteNavigation
-import com.nuvio.app.core.ui.rememberRemoteNavigationPageBoundary
 import com.nuvio.app.core.ui.excludeFromRemoteNavigation
 import com.nuvio.app.core.ui.LocalHorizontalWheelEvents
 import androidx.compose.runtime.CompositionLocalProvider
@@ -253,6 +274,7 @@ import com.nuvio.app.isDesktop
 import com.kmpalette.rememberDominantColorState
 import com.kmpalette.extensions.painter.rememberPainterDominantColorState
 import kotlinx.coroutines.delay
+import com.nuvio.app.features.downloads.formatTimeLeft
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -275,65 +297,6 @@ internal fun detailScrolledBackgroundAlpha(
     maxAlpha: Float = DetailScrolledBackgroundDefaultMaxAlpha,
 ): Float {
     return detailScrolledBackgroundProgress(scrollOffsetPx, heroHeightPx) * maxAlpha.coerceIn(0f, 1f)
-}
-
-internal suspend fun LazyListState.positionEnhancedDetailsPage(atBottom: Boolean) {
-    if (atBottom) {
-        scrollToItem((layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
-        // A page can be one oversized item; aligning that item alone lands at its top.
-        scrollBy(layoutInfo.visibleItemsInfo.lastOrNull()?.size?.toFloat() ?: 0f)
-    } else {
-        scrollToItem(0)
-    }
-}
-
-/** Keep gesture suppression alive when the active page/list changes. */
-@Composable
-internal fun Modifier.enhancedPageMouseWheelScroll(
-    state: LazyListState,
-    secondPage: Boolean,
-    enabled: Boolean,
-    horizontalWheelEvents: HorizontalWheelEvents,
-    onSwitch: (Boolean) -> Unit,
-): Modifier {
-    if (!isDesktop || !enabled) return this
-    val activeState by rememberUpdatedState(state)
-    val activeSecondPage by rememberUpdatedState(secondPage)
-    val switchPage by rememberUpdatedState(onSwitch)
-    return pointerInput(Unit) {
-        val gesture = EnhancedDetailsWheelGesture()
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.type != PointerEventType.Scroll) continue
-                if (TrailerVolumeGesture.wheelHovered) continue
-                val delta = event.changes.fold(Offset.Zero) { sum, change -> sum + change.scrollDelta }
-                val timeMillis = event.changes.firstOrNull()?.uptimeMillis ?: continue
-                val wasSecondPage = activeSecondPage
-                val couldScrollBack = activeState.canScrollBackward
-                val couldScrollForward = activeState.canScrollForward
-                // Descendant rails get first refusal; suppress momentum before it reaches them.
-                val suppress = gesture.isSuppressing(timeMillis)
-                horizontalWheelEvents.handled = false
-                val mainEvent = if (suppress) event else awaitPointerEvent(PointerEventPass.Main)
-                val action = gesture.onScroll(
-                    timeMillis = timeMillis,
-                    deltaX = delta.x,
-                    deltaY = delta.y,
-                    secondPage = wasSecondPage,
-                    canScrollBackward = couldScrollBack,
-                    canScrollForward = couldScrollForward,
-                    overHorizontalContent = horizontalWheelEvents.handled,
-                )
-                if (action != EnhancedDetailsWheelAction.Scroll) mainEvent.changes.forEach { it.consume() }
-                when (action) {
-                    EnhancedDetailsWheelAction.NextPage -> switchPage(true)
-                    EnhancedDetailsWheelAction.PreviousPage -> switchPage(false)
-                    else -> Unit
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1094,6 +1057,25 @@ internal fun MetaDetailsScreen(
                         else -> playText
                     }
                 }
+                // Enhanced play button context: progress fill plus time left, or the episode's runtime.
+                val playResumeEntry = when {
+                    shufflePoolEmpty -> null
+                    (meta.type == "series" || hasEpisodes) && seriesAction != null ->
+                        (seriesStreamVideoId ?: seriesAction.videoId).let { progressByVideoId[it] ?: progressByVideoId[seriesAction.videoId] }
+                    else -> movieProgress
+                }?.takeUnless { it.isCompleted }
+                val playProgressFraction = playResumeEntry?.let { entry ->
+                    when {
+                        entry.durationMs > 0L && entry.lastPositionMs > 0L -> entry.lastPositionMs.toFloat() / entry.durationMs
+                        else -> entry.progressPercent?.div(100f)
+                    }
+                }?.takeIf { it > 0f && it < 1f }
+                val playSubLabel = when {
+                    playResumeEntry != null && playProgressFraction != null && playResumeEntry.durationMs > 0L ->
+                        formatTimeLeft(playResumeEntry.durationMs - playResumeEntry.lastPositionMs)
+                    shufflePoolEmpty -> null
+                    else -> seriesActionVideo?.runtime?.takeIf { it > 0 }?.let(::formatRuntimeFromMinutes)
+                }
                 val onPrimaryPlayClick: () -> Unit = {
                     when {
                         shufflePoolEmpty -> showShuffle = true
@@ -1355,15 +1337,54 @@ internal fun MetaDetailsScreen(
                         },
                     )
                 }
-                var enhancedSecondPage by rememberSaveable(type, id) { mutableStateOf(false) }
-                val firstPageState = rememberSaveable(type, id, saver = LazyListState.Saver) { LazyListState() }
-                val secondPageState = rememberSaveable(type, id, saver = LazyListState.Saver) { LazyListState() }
+                // Enhanced layout: the Main lens is the hero page, every other lens a subset of sections.
+                val enhancedLenses = remember(
+                    metaScreenSettingsUiState.items, meta, hasEpisodes, hasProductionSection, hasTrailersSection,
+                    hasAdditionalInfoSection, hasCollectionSection, hasMoreLikeThisSection, shouldShowComments,
+                    comments, isCommentsLoading, commentsError, metaScreenSettingsUiState.showMetadataInfo,
+                ) {
+                    enhancedDetailLenses(metaScreenSettingsUiState.items, showInfo = metaScreenSettingsUiState.showMetadataInfo) { key ->
+                        // Crew-only titles still get the Cast lens: it lists directors and writers too.
+                        (key == MetaScreenSectionKey.CAST && (meta.director.isNotEmpty() || meta.writer.isNotEmpty())) ||
+                        metaSectionHasContent(
+                            key = key,
+                            meta = meta,
+                            hasProductionSection = hasProductionSection,
+                            hasTrailersSection = hasTrailersSection,
+                            hasEpisodes = hasEpisodes,
+                            hasAdditionalInfoSection = hasAdditionalInfoSection,
+                            hasCollectionSection = hasCollectionSection,
+                            hasMoreLikeThisSection = hasMoreLikeThisSection,
+                            shouldShowComments = shouldShowComments,
+                            comments = comments,
+                            isCommentsLoading = isCommentsLoading,
+                            commentsError = commentsError,
+                        )
+                    }
+                }
+                var enhancedLensName by rememberSaveable(type, id) { mutableStateOf(EnhancedDetailLens.Main.name) }
+                val enhancedLens = EnhancedDetailLens.entries.firstOrNull { it.name == enhancedLensName }
+                    ?.takeIf { it in enhancedLenses } ?: EnhancedDetailLens.Main
+                val enhancedSecondPage = enhancedLens != EnhancedDetailLens.Main
+                // Cinema mode: only the artwork or trailer stays on screen until any input.
+                var cinemaMode by remember(type, id) { mutableStateOf(false) }
+                LaunchedEffect(enhancedSecondPage) { if (enhancedSecondPage) cinemaMode = false }
+                // Episode the enhanced hero follows while the rail has pointer or keyboard focus.
+                var highlightedEpisode by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
+                LaunchedEffect(enhancedSecondPage) { if (enhancedSecondPage) highlightedEpisode = null }
+                // Backdrop swaps only once the highlight settles, so sweeping the rail doesn't thrash image loads.
+                var highlightBackdropUrl by remember(type, id) { mutableStateOf<String?>(null) }
+                LaunchedEffect(highlightedEpisode?.id) {
+                    val url = highlightedEpisode?.thumbnail?.takeIf { it.isNotBlank() }
+                    if (url != null) delay(250)
+                    highlightBackdropUrl = url
+                }
+                // One list for every lens: switching lenses swaps content in place instead of paging.
+                val listState = rememberSaveable(type, id, saver = LazyListState.Saver) { LazyListState() }
                 val seasonPreviewController = remember(type, id) { SeasonPosterPreviewController() }
-                val seasonPreviewScrolling = rememberSeasonPreviewScrollSuppressed(listOf(firstPageState, secondPageState))
+                val seasonPreviewScrolling = rememberSeasonPreviewScrollSuppressed(listOf(listState))
                 val pageStateHolder = rememberSaveableStateHolder()
-                val pageTransition = remember(type, id) { EnhancedDetailsPageTransition() }
                 val horizontalWheelEvents = remember(type, id) { HorizontalWheelEvents() }
-                val listState = if (enhancedSecondPage) secondPageState else firstPageState
                 val heroStretchState = rememberHeroStretchState(listState)
                 val density = LocalDensity.current
                 val safeAreaTopPx = with(density) {
@@ -1453,69 +1474,69 @@ internal fun MetaDetailsScreen(
                     val isDesktopOrTablet = useDesktopDetailLayout || isTablet
                     val useEnhancedLayout = isDesktopOrTablet && metaScreenSettingsUiState.episodeCardStyle == MetaEpisodeCardStyle.Enhanced
                     LaunchedEffect(useEnhancedLayout) {
-                        if (!useEnhancedLayout) enhancedSecondPage = false
+                        if (!useEnhancedLayout) enhancedLensName = EnhancedDetailLens.Main.name
                     }
                     BindRemotePrimaryFocusReveal(
-                        if (useEnhancedLayout) firstPageState else listState,
+                        listState,
                         hasPlayAction = useDesktopDetailLayout || useEnhancedLayout || isSectionEnabled(MetaScreenSectionKey.ACTIONS),
-                        beforeReveal = {
-                            if (useEnhancedLayout && enhancedSecondPage) {
-                                pageTransition.change(forward = false, shouldChange = { enhancedSecondPage }) {
-                                    enhancedSecondPage = false
-                                    withFrameNanos { }
-                                    withFrameNanos { }
-                                    firstPageState.positionEnhancedDetailsPage(atBottom = false)
-                                }
-                            }
-                        },
                     )
                     val enhancedSeriesFocus = remember(meta.id) { RemoteNavigationFocusDestination() }
                     val enhancedEpisodesFocus = remember(meta.id) { RemoteNavigationFocusDestination() }
-                    val enhancedMoreFocus = remember(meta.id) { RemoteNavigationFocusDestination() }
                     val focusPrimary = rememberRemotePrimaryFocus()
-                    val focusLastSection = rememberRemoteNextSectionFocus(listState, firstItemIndex = 0, fromEnd = true)
-                    val focusFirstPageLastSection = rememberRemoteNextSectionFocus(firstPageState, firstItemIndex = 0, fromEnd = true)
-                    val focusFirstPageEnd: suspend () -> Unit = {
-                        if (isDesktop && useEnhancedLayout && hasEpisodes) {
-                            if (!enhancedEpisodesFocus.requestFocus(restoreRememberedRow = false)) {
-                                enhancedSeriesFocus.requestFocus(restoreRememberedRow = false)
-                            }
-                        } else focusFirstPageLastSection()
-                        Unit
-                    }
-                    val focusEnhancedSections = rememberRemoteNextSectionFocus(secondPageState, firstItemIndex = 0)
-                    var switchingPage by remember(type, id) { mutableStateOf(false) }
-                    val remoteNavigation = LocalRemoteNavigation.current
-                    val switchEnhancedPage: (Boolean, Boolean, Boolean) -> Unit = { nextPage, toBottom, focusSection ->
-                        if (!switchingPage) {
-                            switchingPage = true
+                    // Item 0 holds the hero and the tabs; a lens's content starts at 1.
+                    val focusEnhancedSections = rememberRemoteNextSectionFocus(listState, firstItemIndex = 1)
+                    val enhancedTabsFocus = remember(meta.id) { RemoteNavigationFocusDestination() }
+                    val enhancedLensContentFocus = remember(meta.id) { RemoteNavigationFocusDestination() }
+                    val enhancedInfoCopyFocus = remember(meta.id) { RemoteNavigationFocusDestination() }
+                    val switchEnhancedLens: (EnhancedDetailLens, EnhancedLensFocus) -> Unit = { target, focus ->
+                        if (target != enhancedLens) {
+                            enhancedLensName = target.name
                             detailsScope.launch {
-                                try {
-                                    // Park keyboard focus before the page swap disposes it; a wheel or
-                                    // mouse switch has no focus to rescue and shouldn't move it.
-                                    if (remoteNavigation?.keyboard == true) enhancedMoreFocus.requestFocus()
-                                    pageTransition.change(forward = nextPage, shouldChange = { enhancedSecondPage != nextPage }) {
-                                        enhancedSecondPage = nextPage
-                                        withFrameNanos { }
-                                        withFrameNanos { }
-                                        val targetState = if (nextPage) secondPageState else firstPageState
-                                        targetState.positionEnhancedDetailsPage(atBottom = toBottom)
-                                    }
-                                    if (focusSection) {
-                                        if (nextPage) focusEnhancedSections() else focusFirstPageEnd()
-                                    }
-                                } finally {
-                                    switchingPage = false
+                                withFrameNanos { }
+                                // Keep the tabs on screen when the new lens is shorter than the scroll position.
+                                if (listState.firstVisibleItemIndex > 0) listState.animateScrollToItem(0)
+                                when (focus) {
+                                    EnhancedLensFocus.None -> Unit
+                                    EnhancedLensFocus.Tabs -> enhancedTabsFocus.requestFocus(restoreRememberedRow = false)
+                                    EnhancedLensFocus.Primary -> focusPrimary()
+                                    EnhancedLensFocus.Content -> focusEnhancedSections()
                                 }
                             }
                         }
                     }
-                    val pageBoundary = rememberRemoteNavigationPageBoundary(listState) {
-                        if (enhancedSecondPage) switchEnhancedPage(false, true, true)
+                    val selectEnhancedLens: (EnhancedDetailLens) -> Unit = { lens -> switchEnhancedLens(lens, EnhancedLensFocus.None) }
+                    val enhancedLensLabels = enhancedLenses.map { lens ->
+                        lens to stringResource(
+                            when (lens) {
+                                EnhancedDetailLens.Main ->
+                                    if (hasEpisodes) Res.string.settings_meta_episodes else Res.string.meta_section_overview_title
+                                EnhancedDetailLens.Details -> Res.string.meta_section_details_title
+                                EnhancedDetailLens.Networks ->
+                                    if (meta.type == "series" || hasEpisodes) Res.string.details_networks else Res.string.meta_section_production_title
+                                EnhancedDetailLens.Cast -> Res.string.settings_meta_cast
+                                EnhancedDetailLens.Trailers -> Res.string.settings_meta_trailers
+                                EnhancedDetailLens.Related -> Res.string.meta_section_more_like_this_title
+                                EnhancedDetailLens.Comments -> Res.string.settings_meta_comments
+                                EnhancedDetailLens.Info -> Res.string.metadata_info_title
+                            },
+                        )
                     }
-                    val secondaryPageTopPadding = if (useEnhancedLayout && enhancedSecondPage) {
-                        WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
-                    } else 0.dp
+                    val showEnhancedLensTabs = enhancedLensLabels.size > 1
+                    LaunchedEffect(useEnhancedLayout) { if (!useEnhancedLayout) cinemaMode = false }
+                    val cinemaUiAlpha = animateFloatAsState(
+                        targetValue = if (cinemaMode) 0f else 1f,
+                        animationSpec = tween(durationMillis = 350, easing = LinearOutSlowInEasing),
+                        label = "enhanced_cinema_ui_alpha",
+                    )
+                    val cinemaUiModifier = Modifier.graphicsLayer { alpha = cinemaUiAlpha.value }
+                    PlatformBackHandler(enabled = cinemaMode) { cinemaMode = false }
+                    // Lens pages push the stage back: the backdrop blurs and dims as the page slides in.
+                    val enhancedLensDepth = animateFloatAsState(
+                        targetValue = if (useEnhancedLayout && enhancedSecondPage) 1f else 0f,
+                        animationSpec = tween(durationMillis = 420, easing = LinearOutSlowInEasing),
+                        label = "enhanced_lens_backdrop_depth",
+                    )
+                    val compactHeroTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
                     val viewportHeight = maxHeight
                     val screenHeight = maxHeight
                     val desktopPageHorizontalPadding = desktopPageHorizontalPaddingForWidth(screenMaxWidth.value)
@@ -1610,14 +1631,7 @@ internal fun MetaDetailsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled)
-                            .enhancedPageMouseWheelScroll(
-                                state = listState,
-                                secondPage = enhancedSecondPage,
-                                enabled = useEnhancedLayout,
-                                horizontalWheelEvents = horizontalWheelEvents,
-                                onSwitch = { next -> switchEnhancedPage(next, !next, false) },
-                            ),
+                            .detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled),
                     ) {
                         if (useTabletLayout) {
                             TabletDetailBackdrop(
@@ -1703,6 +1717,9 @@ internal fun MetaDetailsScreen(
                                 heroTrailerMuted = heroTrailerMuted,
                                 heroGradientColor = dominantBackdropColor.takeIf { dominantColorEnabled },
                                 removeSideFade = useEnhancedLayout,
+                                highlightImageUrl = highlightBackdropUrl.takeIf { useEnhancedLayout && !enhancedSecondPage },
+                                lensDepth = { enhancedLensDepth.value },
+                                clearScrim = cinemaMode,
                                 onBackdropLoaded = { painter -> dominantBackdropPainter = painter },
                                 onHeroTrailerReady = {
                                     if (!heroTrailerFinished) heroTrailerReady = true
@@ -1772,17 +1789,27 @@ internal fun MetaDetailsScreen(
                         }
                         val detailContent: LazyListScope.() -> Unit = {
                             if (useEnhancedLayout) {
-                                if (!enhancedSecondPage) {
-                                    item(
-                                        key = "detail-enhanced-page-1",
-                                        contentType = "detail-page-1",
+                                val isMainLens = enhancedLens == EnhancedDetailLens.Main
+                                item(
+                                    key = "detail-enhanced-top",
+                                    contentType = "detail-enhanced-top",
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = if (isMainLens) viewportHeight else 0.dp),
+                                        verticalArrangement = if (isMainLens && hasEpisodes) Arrangement.SpaceBetween else Arrangement.Top,
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .heightIn(min = viewportHeight)
-                                                .fillMaxWidth()
-                                        ) {
-                                            EnhancedDetailPage(viewportHeight, hasEpisodes) {
+                                        // The hero shrinks to a title bar on other lenses; the tabs below never leave.
+                                        AnimatedContent(
+                                            targetState = isMainLens,
+                                            transitionSpec = {
+                                                (fadeIn(tween(260, delayMillis = 60)) togetherWith fadeOut(tween(140)))
+                                                    .using(SizeTransform(clip = false) { _, _ -> tween(320, easing = LinearOutSlowInEasing) })
+                                            },
+                                            label = "enhanced_hero_lens",
+                                        ) { showFullHero ->
+                                            if (showFullHero) {
                                                 DesktopDetailHero(
                                                     meta = meta,
                                                     logoPlaceholder = heroDetails?.logo,
@@ -1804,151 +1831,234 @@ internal fun MetaDetailsScreen(
                                                     onHeroTrailerAutoplayChange = { MetaScreenSettingsRepository.setHeroTrailerPlayback(it) },
                                                     onPlayClick = onPrimaryPlayClick,
                                                     onPlayLongClick = onPrimaryPlayLongClick,
-                                                    onShuffleClick = if (showShuffleButton) ({
-                                                        if (shuffleSettings.enabled) saveShuffle(shuffleSettings.copy(enabled = false)) else showShuffle = true
-                                                    }) else null,
+                                                    onShuffleClick = onShuffleClick,
                                                     shuffleEnabled = shuffleSettings.enabled,
                                                     onWatchedClick = toggleWatched,
                                                     onSaveClick = toggleSaved,
                                                     onSaveLongClick = openLibraryListPicker,
-                                                    modifier = if (hasEpisodes) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().heightIn(min = viewportHeight),
+                                                    modifier = if (hasEpisodes) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().heightIn(
+                                                        min = if (showEnhancedLensTabs) viewportHeight - EnhancedLensTabReserve else viewportHeight,
+                                                    ),
                                                     compact = hasEpisodes,
                                                     isEnhanced = true,
+                                                    playSubLabel = playSubLabel,
+                                                    playProgress = playProgressFraction,
+                                                    highlightedEpisode = highlightedEpisode,
+                                                    highlightedEpisodeRating = highlightedEpisode?.let { ep ->
+                                                        val s = ep.season
+                                                        val e = ep.episode
+                                                        (if (s != null && e != null) episodeImdbRatings[s to e] else null) ?: ep.rating
+                                                    },
+                                                    onCinemaClick = {
+                                                        highlightedEpisode = null
+                                                        cinemaMode = true
+                                                    },
                                                     onPlayDown = if (isDesktop) ({
-                                                        if (!hasEpisodes || !enhancedSeriesFocus.requestFocus(restoreRememberedRow = false)) enhancedMoreFocus.requestFocus()
+                                                        if (!(showEnhancedLensTabs && enhancedTabsFocus.requestFocus(restoreRememberedRow = false)) && hasEpisodes) {
+                                                            enhancedSeriesFocus.requestFocus(restoreRememberedRow = false)
+                                                        }
                                                         Unit
                                                     }) else null,
                                                 )
+                                            } else {
+                                                EnhancedCompactHero(
+                                                    meta = meta,
+                                                    actions = {
+                                                        EnhancedLensHeaderActions(
+                                                            playButtonLabel = playButtonLabel,
+                                                            isPrimaryPlayEnabled = isPrimaryPlayEnabled,
+                                                            playSubLabel = playSubLabel,
+                                                            playProgress = playProgressFraction,
+                                                            isSaved = isSaved,
+                                                            onPlayClick = onPrimaryPlayClick,
+                                                            onPlayLongClick = onPrimaryPlayLongClick,
+                                                            onSaveClick = toggleSaved,
+                                                            onSaveLongClick = openLibraryListPicker,
+                                                            onPlayDown = if (isDesktop) ({
+                                                                enhancedTabsFocus.requestFocus(restoreRememberedRow = false)
+                                                                Unit
+                                                            }) else null,
+                                                        )
+                                                    },
+                                                    modifier = Modifier.padding(
+                                                        start = desktopPageHorizontalPadding + sidebarContentInset,
+                                                        end = desktopPageHorizontalPadding,
+                                                        top = compactHeroTopPadding,
+                                                        bottom = NuvioTokens.Space.s24,
+                                                    ),
+                                                )
+                                            }
+                                        }
 
-                                                if (hasEpisodes) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth(),
-                                                    ) {
-                                                        DetailSectionContainer(
-                                                            startPadding = desktopPageHorizontalPadding + sidebarContentInset,
-                                                            endPadding = desktopPageHorizontalPadding,
-                                                            contentMaxWidth = Dp.Unspecified,
-                                                            bottomPadding = 68.dp,
-                                                        ) {
-                                                            DetailSeriesContent(
-                                                                meta = meta,
-                                                                showHeader = false,
-                                                                horizontalScrollPadding = desktopPageHorizontalPadding,
-                                                                preferredSeasonNumber = seriesAction?.seasonNumber,
-                                                                preferredEpisodeNumber = seriesAction?.episodeNumber,
-                                                                episodeCardStyle = MetaEpisodeCardStyle.Enhanced,
-                                                                navigationEntry = enhancedSeriesFocus.takeIf { isDesktop },
-                                                                episodeNavigationEntry = enhancedEpisodesFocus.takeIf { isDesktop },
-                                                                onEntryUp = if (isDesktop) ({ focusPrimary() }) else null,
-                                                                onEpisodesDown = if (isDesktop) ({ enhancedMoreFocus.requestFocus(); Unit }) else null,
-                                                                progressByVideoId = progressByVideoId,
-                                                                watchedKeys = watchedUiState.watchedKeys,
-                                                                episodeRatings = episodeImdbRatings,
-                                                                episodeRatingsVisibility = metaScreenSettingsUiState.episodeRatingsVisibility,
-                                                                blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
-                                                                onEpisodeClick = onEpisodePlayClick,
-                                                                onEpisodeLongPress = openEpisodeActions,
-                                                                onSeasonLongPress = openSeasonActions,
-                                                            )
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            if (showEnhancedLensTabs) {
+                                                EnhancedLensTabRow(
+                                                    lenses = enhancedLensLabels,
+                                                    selected = enhancedLens,
+                                                    onSelect = selectEnhancedLens,
+                                                    focusDestination = enhancedTabsFocus.takeIf { isDesktop },
+                                                    onUp = if (isDesktop) ({ focusPrimary(); Unit }) else null,
+                                                    onDown = if (isDesktop) ({
+                                                        if (isMainLens) {
+                                                            if (hasEpisodes) enhancedSeriesFocus.requestFocus(restoreRememberedRow = false)
+                                                        } else if (enhancedLens == EnhancedDetailLens.Details) {
+                                                            // Details is read-only text: Down stays on the tabs.
+                                                        } else if (enhancedLens == EnhancedDetailLens.Info) {
+                                                            enhancedInfoCopyFocus.requestFocus(restoreRememberedRow = false)
+                                                        } else if (!enhancedLensContentFocus.requestFocus(restoreRememberedRow = false)) {
+                                                            focusEnhancedSections()
                                                         }
-                                                    }
+                                                        Unit
+                                                    }) else null,
+                                                    modifier = Modifier.padding(
+                                                        start = desktopPageHorizontalPadding + sidebarContentInset,
+                                                        end = desktopPageHorizontalPadding,
+                                                        bottom = if (isMainLens && !hasEpisodes) NuvioTokens.Space.s24 else NuvioTokens.Space.s16,
+                                                    ),
+                                                )
+                                            }
+
+                                            if (isMainLens && hasEpisodes) {
+                                                DetailSectionContainer(
+                                                    startPadding = desktopPageHorizontalPadding + sidebarContentInset,
+                                                    endPadding = desktopPageHorizontalPadding,
+                                                    contentMaxWidth = Dp.Unspecified,
+                                                    bottomPadding = NuvioTokens.Space.s32,
+                                                ) {
+                                                    DetailSeriesContent(
+                                                        meta = meta,
+                                                        showHeader = false,
+                                                        horizontalScrollPadding = desktopPageHorizontalPadding,
+                                                        preferredSeasonNumber = seriesAction?.seasonNumber,
+                                                        preferredEpisodeNumber = seriesAction?.episodeNumber,
+                                                        episodeCardStyle = MetaEpisodeCardStyle.Enhanced,
+                                                        navigationEntry = enhancedSeriesFocus.takeIf { isDesktop },
+                                                        episodeNavigationEntry = enhancedEpisodesFocus.takeIf { isDesktop },
+                                                        onEntryUp = if (isDesktop) ({
+                                                            if (!showEnhancedLensTabs || !enhancedTabsFocus.requestFocus(restoreRememberedRow = false)) focusPrimary()
+                                                            Unit
+                                                        }) else null,
+                                                        onEpisodesDown = null,
+                                                        onEpisodeHighlight = { highlightedEpisode = it },
+                                                        progressByVideoId = progressByVideoId,
+                                                        watchedKeys = watchedUiState.watchedKeys,
+                                                        episodeRatings = episodeImdbRatings,
+                                                        episodeRatingsVisibility = metaScreenSettingsUiState.episodeRatingsVisibility,
+                                                        blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
+                                                        onEpisodeClick = onEpisodePlayClick,
+                                                        onEpisodeLongPress = openEpisodeActions,
+                                                        onSeasonLongPress = openSeasonActions,
+                                                    )
                                                 }
                                             }
                                         }
                                     }
-                                } else {
-                                    configuredMetaSectionItems(
-                                        settings = metaScreenSettingsUiState.copy(
-                                            items = metaScreenSettingsUiState.items.filterNot {
-                                                it.key in desktopHeroOwnedMetaSectionKeys || it.key == MetaScreenSectionKey.EPISODES
-                                            },
-                                        ),
-                                        isMdbListActive = mdbListSettings.isActive,
-                                        meta = meta,
-                                        isTablet = true,
-                                        startPadding = desktopPageHorizontalPadding + sidebarContentInset,
-                                        endPadding = desktopPageHorizontalPadding,
-                                        contentMaxWidth = Dp.Unspecified,
-                                        playButtonLabel = playButtonLabel,
-                                        isPrimaryPlayEnabled = isPrimaryPlayEnabled,
-                                        isSaved = isSaved,
-                                        isWatched = isWatched,
-                                        onPrimaryPlayClick = onPrimaryPlayClick,
-                                        onShuffleClick = if (showShuffleButton) ({
-                                            if (shuffleSettings.enabled) saveShuffle(shuffleSettings.copy(enabled = false)) else showShuffle = true
-                                        }) else null,
-                                        shuffleEnabled = shuffleSettings.enabled,
-                                        onPrimaryPlayLongClick = onPrimaryPlayLongClick,
-                                        onSaveClick = toggleSaved,
-                                        onSaveLongClick = openLibraryListPicker,
-                                        onWatchedClick = toggleWatched,
-                                        showManualPlayOption = showManualPlayOption,
-                                        preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
-                                        preferredEpisodeNumber = seriesAction?.episodeNumber,
-                                        hasProductionSection = hasProductionSection,
-                                        hasTrailersSection = hasTrailersSection,
-                                        hasEpisodes = false,
-                                        hasAdditionalInfoSection = hasAdditionalInfoSection,
-                                        hasCollectionSection = hasCollectionSection,
-                                        hasMoreLikeThisSection = hasMoreLikeThisSection,
-                                        shouldShowComments = shouldShowComments,
-                                        comments = comments,
-                                        isCommentsLoading = isCommentsLoading,
-                                        isCommentsLoadingMore = isCommentsLoadingMore,
-                                        commentsCurrentPage = commentsCurrentPage,
-                                        commentsPageCount = commentsPageCount,
-                                        commentsError = commentsError,
-                                        episodeImdbRatings = episodeImdbRatings,
-                                        episodeListGroupedEpisodes = episodeListGroupedEpisodes,
-                                        episodeListSeasons = episodeListSeasons,
-                                        episodeListCurrentSeason = currentEpisodeListSeason,
-                                        onEpisodeListSeasonSelect = { selectedEpisodeListSeason = it },
-                                        onRetryComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoading = true
-                                                commentsError = null
-                                                try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
-                                                    comments = result.items
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (e: Exception) {
-                                                    commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+                                }
+                                if (!isMainLens) {
+                                    item(
+                                        key = "detail-enhanced-lens-${enhancedLens.name}",
+                                        contentType = "detail-enhanced-lens",
+                                    ) {
+                                        // Content rises in on each lens switch, the way the hero cross-fades above it.
+                                        val reveal = remember { Animatable(0f) }
+                                        LaunchedEffect(Unit) { reveal.animateTo(1f, tween(320, easing = LinearOutSlowInEasing)) }
+                                        DetailSectionContainer(
+                                            startPadding = desktopPageHorizontalPadding + sidebarContentInset,
+                                            endPadding = desktopPageHorizontalPadding,
+                                            contentMaxWidth = Dp.Unspecified,
+                                            bottomPadding = NuvioTokens.Space.s24,
+                                        ) {
+                                            Box(
+                                                // Tabs move Down into the first focusable item of the lens through this.
+                                                modifier = Modifier.remoteNavigationFocusDestination(enhancedLensContentFocus.takeIf { isDesktop }).graphicsLayer {
+                                                    alpha = reveal.value
+                                                    translationY = (1f - reveal.value) * 8.dp.toPx()
+                                                },
+                                            ) {
+                                                when (enhancedLens) {
+                                                    EnhancedDetailLens.Details -> DetailAdditionalInfoSection(meta = meta, showHeader = false)
+                                                    EnhancedDetailLens.Networks -> DetailProductionSection(meta = meta, showHeader = false, large = true, onCompanyClick = onCompanyClick)
+                                                    EnhancedDetailLens.Info -> MetadataInfoPanel(
+                                                        meta = meta,
+                                                        requestedId = id,
+                                                        isFromCache = uiState.isFromCache,
+                                                        plain = true,
+                                                        copyFocus = enhancedInfoCopyFocus.takeIf { isDesktop },
+                                                        modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start).widthIn(max = 720.dp),
+                                                    )
+                                                    EnhancedDetailLens.Cast -> EnhancedCastGrid(
+                                                        cast = meta.cast,
+                                                        directors = meta.director,
+                                                        writers = meta.writer,
+                                                        onCastClick = onCastClick,
+                                                    )
+                                                    EnhancedDetailLens.Trailers -> EnhancedTrailerGrid(trailers = meta.trailers, onTrailerClick = resolveTrailer)
+                                                    EnhancedDetailLens.Related -> Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s32)) {
+                                                        if (isSectionEnabled(MetaScreenSectionKey.COLLECTION) && !hasEpisodes && hasCollectionSection) {
+                                                            EnhancedPosterGrid(
+                                                                title = meta.collectionName,
+                                                                items = meta.collectionItems,
+                                                                watchedKeys = watchedUiState.watchedKeys,
+                                                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                                                onPosterClick = onOpenMeta,
+                                                            )
+                                                        }
+                                                        if (isSectionEnabled(MetaScreenSectionKey.MORE_LIKE_THIS) && hasMoreLikeThisSection) {
+                                                            EnhancedPosterGrid(
+                                                                title = stringResource(Res.string.details_more_like_this),
+                                                                items = meta.moreLikeThis,
+                                                                watchedKeys = watchedUiState.watchedKeys,
+                                                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                                                onPosterClick = onOpenMeta,
+                                                                footer = when (meta.moreLikeThisSource) {
+                                                                    MoreLikeThisSource.TMDB -> stringResource(Res.string.detail_more_like_this_powered_by_tmdb)
+                                                                    MoreLikeThisSource.TRAKT -> stringResource(Res.string.detail_more_like_this_powered_by_trakt)
+                                                                    MoreLikeThisSource.SIMKL -> stringResource(Res.string.detail_more_like_this_powered_by_simkl)
+                                                                    null -> null
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                    EnhancedDetailLens.Comments -> EnhancedReviewList(
+                                                        comments = comments,
+                                                        isLoading = isCommentsLoading,
+                                                        isLoadingMore = isCommentsLoadingMore,
+                                                        canLoadMore = commentsCurrentPage < commentsPageCount,
+                                                        error = commentsError,
+                                                        onRetry = {
+                                                            detailsScope.launch {
+                                                                isCommentsLoading = true
+                                                                commentsError = null
+                                                                try {
+                                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
+                                                                    comments = result.items
+                                                                    commentsCurrentPage = result.currentPage
+                                                                    commentsPageCount = result.pageCount
+                                                                } catch (e: Exception) {
+                                                                    commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+                                                                }
+                                                                isCommentsLoading = false
+                                                            }
+                                                        },
+                                                        onLoadMore = {
+                                                            detailsScope.launch {
+                                                                isCommentsLoadingMore = true
+                                                                try {
+                                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = commentsCurrentPage + 1)
+                                                                    val existingIds = comments.map { it.id }.toSet()
+                                                                    comments = comments + result.items.filter { it.id !in existingIds }
+                                                                    commentsCurrentPage = result.currentPage
+                                                                    commentsPageCount = result.pageCount
+                                                                } catch (_: Exception) { }
+                                                                isCommentsLoadingMore = false
+                                                            }
+                                                        },
+                                                    )
+                                                    EnhancedDetailLens.Main -> Unit
                                                 }
-                                                isCommentsLoading = false
                                             }
-                                        },
-                                        onLoadMoreComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoadingMore = true
-                                                try {
-                                                    val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.id }.toSet()
-                                                    val newComments = result.items.filter { it.id !in existingIds }
-                                                    comments = comments + newComments
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (_: Exception) { }
-                                                isCommentsLoadingMore = false
-                                            }
-                                        },
-                                        onCommentClick = { review -> selectedComment = review },
-                                        onTrailerClick = resolveTrailer,
-                                        progressByVideoId = progressByVideoId,
-                                        watchedKeys = watchedUiState.watchedKeys,
-                                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                        blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
-                                        onEpisodeClick = onEpisodePlayClick,
-                                        onEpisodeLongPress = openEpisodeActions,
-                                        onSeasonLongPress = openSeasonActions,
-                                        onOpenMeta = onOpenMeta,
-                                        onCastClick = onCastClick,
-                                        onCompanyClick = onCompanyClick,
-                                        sharedTransitionScope = sharedTransitionScope,
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                    )
+                                        }
+                                    }
                                 }
                             } else if (useDesktopDetailLayout) {
                                 item(
@@ -2250,7 +2360,8 @@ internal fun MetaDetailsScreen(
                             }
 
                             if (!useEnhancedLayout || enhancedSecondPage) {
-                                if (metaScreenSettingsUiState.showMetadataInfo) {
+                                // The enhanced layout gives the metadata panel a lens of its own.
+                                if (metaScreenSettingsUiState.showMetadataInfo && !useEnhancedLayout) {
                                     item(key = "metadata-info", contentType = "metadata-info") {
                                         DetailSectionContainer(
                                             startPadding = desktopPageHorizontalPadding + sidebarContentInset,
@@ -2277,22 +2388,18 @@ internal fun MetaDetailsScreen(
                         }
                         CompositionLocalProvider(LocalOnBackdrop provides backgroundMode.usesBackdropBackground) {
                             Box(
-                                Modifier.fillMaxSize().zIndex(1f)
-                                    .then(if (useEnhancedLayout) Modifier.enhancedDetailsPageTransition(pageTransition) else Modifier),
+                                Modifier.fillMaxSize().zIndex(1f).then(cinemaUiModifier),
                             ) {
                                 CompositionLocalProvider(
                                     LocalSeasonPosterPreview provides seasonPreviewController,
                                     LocalHorizontalWheelEvents provides horizontalWheelEvents,
-                                    LocalRemoteNavigationPageBoundary provides pageBoundary.takeIf { useEnhancedLayout },
                                 ) {
-                                    pageStateHolder.SaveableStateProvider("$type:$id:${if (useEnhancedLayout) enhancedSecondPage else "standard"}") {
+                                    pageStateHolder.SaveableStateProvider("$type:$id:${if (useEnhancedLayout) "enhanced" else "standard"}") {
                                         NuvioLazyColumn(
                                             state = listState,
                                             flingBehavior = ScrollableDefaults.flingBehavior(),
                                             modifier = Modifier.then(if (heroTrailerSourceUrl == null) Modifier.navigationGlassSource(zIndex = 1f) else Modifier).remoteNavigationGroup()
-                                                .padding(top = secondaryPageTopPadding)
                                                 .fillMaxSize()
-                                                .onGloballyPositioned { pageBoundary.viewportBounds = it.boundsInRoot() }
                                                 .then(if (useEnhancedLayout) Modifier else Modifier.heroStretchOverscroll(heroStretchState)),
                                             content = detailContent,
                                         )
@@ -2302,7 +2409,7 @@ internal fun MetaDetailsScreen(
                         }
                         SeasonPosterPreviewOverlay(
                             controller = seasonPreviewController,
-                            suppressed = !useEnhancedLayout || enhancedSecondPage || switchingPage ||
+                            suppressed = !useEnhancedLayout || enhancedSecondPage ||
                                 isLeavingDetails || showLibraryListPicker || showShuffle || selectedTrailer != null,
                             pageScrolling = seasonPreviewScrolling,
                             modifier = Modifier.zIndex(4f),
@@ -2311,36 +2418,25 @@ internal fun MetaDetailsScreen(
                             state = listState,
                             backgroundColor = extractedDominantColor.takeIf { adaptiveScrollbarColorEnabled },
                             modifier = Modifier
+                                .then(cinemaUiModifier)
                                 .align(Alignment.CenterEnd)
                                 .fillMaxHeight()
                                 .padding(vertical = 8.dp, horizontal = 4.dp)
                                 .zIndex(2f),
                         )
 
-                        if (useEnhancedLayout) {
-                            CompositionLocalProvider(LocalRemoteNavigationPageBoundary provides pageBoundary) {
-                                Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = nuvioSafeBottomPadding(8.dp))
-                                    .zIndex(3f),
-                            ) {
-                                EnhancedDetailsScrollButton(
-                                    secondPage = enhancedSecondPage,
-                                    onClick = { backToTop -> switchEnhancedPage(!backToTop, false, false) },
-                                    modifier = Modifier
-                                        .remoteNavigationFocusDestination(enhancedMoreFocus)
-                                        .remoteNavigationUp {
-                                            if (isDesktop && !enhancedSecondPage && hasEpisodes) focusFirstPageEnd()
-                                            else focusLastSection()
-                                        }
-                                        .remoteNavigationDown {
-                                            if (!enhancedSecondPage) switchEnhancedPage(true, false, true)
-                                        },
-                                    onSelect = { backToTop -> switchEnhancedPage(!backToTop, false, !backToTop) },
-                                )
-                            }
-                            }
+
+                        AnimatedVisibility(
+                            visible = useEnhancedLayout && cinemaMode,
+                            enter = fadeIn(tween(350)),
+                            exit = fadeOut(tween(250)),
+                            modifier = Modifier.zIndex(10f),
+                        ) {
+                            EnhancedCinemaOverlay(
+                                title = meta.name,
+                                logo = meta.logo,
+                                onExit = { cinemaMode = false },
+                            )
                         }
 
                         if (!useDesktopDetailLayout && !useTabletLayout && backgroundMode.usesBackdropBackground &&
@@ -2390,7 +2486,8 @@ internal fun MetaDetailsScreen(
                                     .then(if (useEnhancedLayout) Modifier.excludeFromRemoteNavigation() else Modifier)
                                     .statusBarsPadding()
                                     .padding(start = desktopBackButtonStartPadding, top = desktopBackButtonTopPadding)
-                                    .zIndex(2f),
+                                    .zIndex(2f)
+                                    .then(cinemaUiModifier),
                             )
                         }
 

@@ -83,4 +83,9 @@
     <string name="xo_library_watched_empty_message">Movies you mark as watched and series you finish show up here.</string>
     <string name="xo_library_watched_load_failed_title">Couldn't load watched titles</string>
     <string name="xo_library_watched_load_failed_message">Some watched series couldn't be looked up. Check your connection and try again.</string>
+    <string name="xo_details_cinema_mode">Cinema mode</string>
+    <string name="xo_details_cinema_exit_hint">Press any key or click to return</string>
+    <string name="xo_details_reveal_spoiler">Contains spoilers · Reveal</string>
+    <string name="xo_details_load_more">Load more</string>
+    <string name="xo_details_crew">Crew</string>
 </resources>

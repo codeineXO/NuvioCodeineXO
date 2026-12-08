@@ -197,6 +197,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import nuvio.composeapp.generated.resources.downloads_episodes
+import com.nuvio.app.core.ui.NuvioDesktopHorizontalScrollbar
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
@@ -211,10 +214,14 @@ private class SeriesRowNavigation(
 )
 
 @Composable
-private fun rememberSeriesRowNavigation(state: LazyListState, items: List<Int>): SeriesRowNavigation {
+private fun rememberSeriesRowNavigation(
+    state: LazyListState,
+    items: List<Int>,
+    releaseRight: Boolean = false,
+): SeriesRowNavigation {
     val allowSidebar = LocalDesktopSidebarActive.current
     val controller = rememberPosterShelfController(
-        state, items, allowSidebarEntry = allowSidebar, precedingPosterVisible = true,
+        state, items, allowSidebarEntry = allowSidebar, precedingPosterVisible = true, releaseRight = releaseRight,
     )
     if (controller != null) {
         return SeriesRowNavigation(Modifier.remoteNavigationGroup(rememberRow = true), { Modifier }, controller)
@@ -246,7 +253,7 @@ private fun rememberSeriesRowNavigation(state: LazyListState, items: List<Int>):
                         }
                     }
                     return@onPreviewKeyEvent true
-                } else if (step < 0) {
+                } else if (step < 0 || releaseRight) {
                     return@onPreviewKeyEvent false
                 }
             }
@@ -281,6 +288,7 @@ fun DetailSeriesContent(
     episodeNavigationEntry: RemoteNavigationFocusDestination? = null,
     onEntryUp: (suspend () -> Unit)? = null,
     onEpisodesDown: (suspend () -> Unit)? = null,
+    onEpisodeHighlight: ((MetaVideo?) -> Unit)? = null,
 ) {
     val hasVideos = meta.videos.isNotEmpty()
     if (meta.type != "series" && !hasVideos) return
@@ -398,7 +406,9 @@ fun DetailSeriesContent(
     }
     val fixedPath = isDesktop && isEnhanced && navigationEntry != null
     val rememberedEpisodes = remember(meta.id) { androidx.compose.runtime.mutableStateMapOf<Int, MetaVideo>() }
-    val enhancedFillerNavigation = isAnime && isEnhanced && navigationEntry != null
+    // The enhanced filler toggles share the season row (reached with Right), so the
+    // vertical entry stays on the season pills.
+    val enhancedFillerNavigation = false
     val seasonNavigationEntry = if (enhancedFillerNavigation) {
         remember(meta.id) { RemoteNavigationFocusDestination() }
     } else navigationEntry
@@ -412,7 +422,6 @@ fun DetailSeriesContent(
     }
     val fillerDown: (suspend () -> Unit)? = if (enhancedFillerNavigation) ({
         val moved = if (fixedPath || seasons.size > 1) seasonNavigationEntry?.requestFocus(restoreRememberedRow = !fixedPath)
-        else if (viewListFocus != null) viewListFocus.requestFocus()
         else firstEpisodeFocus?.requestFocus()
         if (moved != true) onEpisodesDown?.invoke()
         Unit
@@ -443,13 +452,9 @@ fun DetailSeriesContent(
                 onFillerDown = fillerDown,
                 onSeasonDown = if (fixedPath) {
                     {
-                        if (viewListFocus?.requestFocus(restoreRememberedRow = false) != true &&
-                            firstEpisodeFocus?.requestFocus(restoreRememberedRow = false) != true) onEpisodesDown?.invoke()
+                        if (firstEpisodeFocus?.requestFocus(restoreRememberedRow = false) != true) onEpisodesDown?.invoke()
                         Unit
                     }
-                } else if (isEnhanced) {
-                    viewListFocus?.let { { if (!it.requestFocus()) { if (firstEpisodeFocus?.requestFocus() != true) onEpisodesDown?.invoke() }; Unit } }
-                        ?: firstEpisodeFocus?.let { { if (!it.requestFocus()) onEpisodesDown?.invoke(); Unit } }
                 } else {
                     firstEpisodeFocus?.let { { if (!it.requestFocus()) onEpisodesDown?.invoke(); Unit } }
                 },
@@ -465,6 +470,25 @@ fun DetailSeriesContent(
                 episodeCardStyle = episodeCardStyle,
                 onSelect = { selectedSeasonOverride = it },
                 onLongPress = onSeasonLongPress,
+                trailing = if (isEnhanced) ({
+                    ViewListButton(
+                        modifier = Modifier.focusRequester(viewListRequester),
+                        focusDestination = viewListFocus,
+                        onUp = {
+                            if (enhancedFillerNavigation) navigationEntry?.requestFocus() else onEntryUp?.invoke()
+                            Unit
+                        },
+                        onDown = {
+                            firstEpisodeFocus?.requestFocus(restoreRememberedRow = !fixedPath)
+                            Unit
+                        },
+                        onClick = { episodeListOpen = true },
+                        onLeft = {
+                            seasonNavigationEntry?.requestFocus(restoreRememberedRow = false)
+                            Unit
+                        },
+                    )
+                }) else null,
             )
             }
 
@@ -524,70 +548,6 @@ fun DetailSeriesContent(
                         }
                     }
 
-                    if (isEnhanced) {
-                        val effectiveEpisodesHeaderSize = if (isEnhanced) sizing.seasonHeaderSize * 0.95f else sizing.seasonHeaderSize
-                        val episodesHeaderShadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.78f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 8f,
-                        )
-                        Row(
-                            // Above the episode row's upward hover/glow overdraw so it can't steal clicks.
-                            modifier = Modifier.zIndex(1f).fillMaxWidth().remoteNavigationGroup(rememberRow = true),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.settings_meta_episodes),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = effectiveEpisodesHeaderSize,
-                                    fontWeight = FontWeight.SemiBold,
-                                    shadow = episodesHeaderShadow,
-                                ),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                HeaderScrollArrowButton(
-                                    direction = ScrollNavDirection.Left,
-                                    enabled = canScrollBack,
-                                    onClick = {
-                                        episodeArrows.scrollPage(forward = false)
-                                    },
-                                )
-                                HeaderScrollArrowButton(
-                                    direction = ScrollNavDirection.Right,
-                                    enabled = canScrollFwd,
-                                    onClick = {
-                                        episodeArrows.scrollPage(forward = true)
-                                    },
-                                )
-                                // Outgoing season content stays composed during the transition; only the
-                                // current season's button may own the shared focus targets.
-                                val isCurrentSeasonContent = seasonForContent == currentSeason
-                                ViewListButton(
-                                    modifier = if (isCurrentSeasonContent) Modifier.focusRequester(viewListRequester) else Modifier,
-                                    focusDestination = viewListFocus.takeIf { isCurrentSeasonContent },
-                                    onUp = {
-                                        if (fixedPath) seasonNavigationEntry?.requestFocus(restoreRememberedRow = false)
-                                        else if (seasons.size > 1) seasonNavigationEntry?.requestFocus()
-                                        else if (enhancedFillerNavigation) navigationEntry?.requestFocus()
-                                        else onEntryUp?.invoke()
-                                        Unit
-                                    },
-                                    onDown = {
-                                        firstEpisodeFocus?.requestFocus(restoreRememberedRow = !fixedPath)
-                                        Unit
-                                    },
-                                    onClick = { episodeListOpen = true },
-                                )
-                            }
-                        }
-                    }
-
                     if (seasonEpisodes.isEmpty()) {
                         Text(
                             text = if (isAnime && shouldHideFillers) {
@@ -609,15 +569,7 @@ fun DetailSeriesContent(
                             }) else null,
                             onEpisodeUp = if (navigationEntry == null) null else ({
                                 if (fixedPath) {
-                                    if (viewListFocus?.requestFocus(restoreRememberedRow = false) != true &&
-                                        seasonNavigationEntry?.requestFocus(restoreRememberedRow = false) != true) onEntryUp?.invoke()
-                                } else if (isEnhanced) {
-                                    val moved = viewListFocus?.requestFocus()
-                                    if (moved != true) {
-                                        if (seasons.size > 1) seasonNavigationEntry?.requestFocus()
-                                        else if (enhancedFillerNavigation) navigationEntry.requestFocus()
-                                        else onEntryUp?.invoke()
-                                    }
+                                    if (seasonNavigationEntry?.requestFocus(restoreRememberedRow = false) != true) onEntryUp?.invoke()
                                 } else {
                                     if (seasons.size > 1) seasonNavigationEntry?.requestFocus()
                                     else if (enhancedFillerNavigation) navigationEntry.requestFocus()
@@ -626,6 +578,7 @@ fun DetailSeriesContent(
                                 Unit
                             }),
                             onEpisodeDown = onEpisodesDown,
+                            onEpisodeHighlight = onEpisodeHighlight,
                             episodes = seasonEpisodes,
                             maxWidthDp = containerWidthDp,
                             horizontalScrollPadding = horizontalScrollPadding,
@@ -650,6 +603,12 @@ fun DetailSeriesContent(
                             onEpisodeClick = onEpisodeClick,
                             onEpisodeLongPress = onEpisodeLongPress,
                         )
+                        if (isEnhanced) {
+                            NuvioDesktopHorizontalScrollbar(
+                                state = episodeListState,
+                                modifier = Modifier.fillMaxWidth().padding(top = NuvioTokens.Space.s4),
+                            )
+                        }
                     } else {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(sizing.cardGap),
@@ -819,6 +778,7 @@ private fun SeriesSeasonSelector(
     onFillerDown: (suspend () -> Unit)? = null,
     onSeasonDown: (suspend () -> Unit)? = null,
     onSeasonUp: (suspend () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val isEnhanced = episodeCardStyle == MetaEpisodeCardStyle.Enhanced
     if (seasons.isEmpty() || (seasons.size <= 1 && !(isDesktop && isEnhanced && navigationEntry != null))) return
@@ -856,66 +816,7 @@ private fun SeriesSeasonSelector(
         modifier = if (isEnhanced) Modifier else Modifier.animateContentSize(animationSpec = tween(280)),
         verticalArrangement = Arrangement.spacedBy(if (isEnhanced) NuvioTokens.Space.s8 else 12.dp),
     ) {
-        if (isEnhanced) {
-            val effectiveSeasonHeaderSize = if (isEnhanced) sizing.seasonHeaderSize * 0.95f else sizing.seasonHeaderSize
-            val seasonHeaderShadow = Shadow(
-                color = Color.Black.copy(alpha = 0.78f),
-                offset = Offset(0f, 2f),
-                blurRadius = 8f,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f, fill = false),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.details_seasons),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = effectiveSeasonHeaderSize,
-                            fontWeight = FontWeight.SemiBold,
-                            shadow = seasonHeaderShadow,
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    if (isAnime) {
-                        AnimeFillerTogglesRow(
-                            sizing = sizing,
-                            navigationEntry = fillerNavigationEntry,
-                            onUp = onFillerUp,
-                            onDown = onFillerDown,
-                            isEnhanced = true,
-                        )
-                    }
-                }
-
-                if (hasOverflowingSeasons) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HeaderScrollArrowButton(
-                            direction = ScrollNavDirection.Left,
-                            enabled = canScrollBack,
-                            onClick = {
-                                seasonArrows.scrollPage(forward = false)
-                            },
-                        )
-                        HeaderScrollArrowButton(
-                            direction = ScrollNavDirection.Right,
-                            enabled = canScrollFwd,
-                            onClick = {
-                                seasonArrows.scrollPage(forward = true)
-                            },
-                        )
-                    }
-                }
-            }
-        } else {
+        if (!isEnhanced) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -947,30 +848,64 @@ private fun SeriesSeasonSelector(
         }
 
         if (isEnhanced) {
-            SeasonTextChipScrollRow(
-                navigationEntry = navigationEntry,
-                onSeasonDown = onSeasonDown,
-                onSeasonUp = onSeasonUp,
-                seasons = seasons,
-                currentSeason = currentSeason,
-                sizing = sizing,
-                horizontalScrollPadding = horizontalScrollPadding,
-                scrollPostersLayoutEnabled = scrollPostersLayoutEnabled,
-                posterGutterSize = posterGutterSize,
-                showHoverPosterPreview = true,
-                seasonPosterForSeason = { season ->
-                    resolveSeasonPoster(
-                        season = season,
-                        groupedEpisodes = groupedEpisodes,
-                        meta = meta,
-                    ) ?: meta.poster ?: meta.background
-                },
-                isEnhanced = true,
-                seasonListState = seasonListState,
-                seasonArrows = seasonArrows,
-                onSelect = onSelect,
-                onLongPress = onLongPress,
-            )
+            // Pills, the season summary, filler toggles and the list view share one slim row.
+            val seasonEpisodes = groupedEpisodes[currentSeason].orEmpty()
+            val seasonMinutes = seasonEpisodes.sumOf { it.runtime?.takeIf { minutes -> minutes > 0 } ?: 0 }
+            val summary = listOfNotNull(
+                pluralStringResource(Res.plurals.downloads_episodes, seasonEpisodes.size, seasonEpisodes.size)
+                    .takeIf { seasonEpisodes.isNotEmpty() },
+                remember(seasonMinutes) { formatRuntimeFromMinutes(seasonMinutes) }.takeIf { it.isNotBlank() },
+            ).joinToString(" \u00b7 ")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f, fill = false)) {
+                    SeasonTextChipScrollRow(
+                        navigationEntry = navigationEntry,
+                        onSeasonDown = onSeasonDown,
+                        onSeasonUp = onSeasonUp,
+                        seasons = seasons,
+                        currentSeason = currentSeason,
+                        sizing = sizing,
+                        horizontalScrollPadding = 0.dp,
+                        scrollPostersLayoutEnabled = false,
+                        posterGutterSize = posterGutterSize,
+                        showHoverPosterPreview = true,
+                        seasonPosterForSeason = { season ->
+                            resolveSeasonPoster(
+                                season = season,
+                                groupedEpisodes = groupedEpisodes,
+                                meta = meta,
+                            ) ?: meta.poster ?: meta.background
+                        },
+                        isEnhanced = true,
+                        seasonListState = seasonListState,
+                        seasonArrows = seasonArrows,
+                        onSelect = onSelect,
+                        onLongPress = onLongPress,
+                    )
+                }
+                if (summary.isNotEmpty()) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = MaterialTheme.nuvio.colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+                if (isAnime) {
+                    AnimeFillerTogglesRow(
+                        sizing = sizing,
+                        navigationEntry = fillerNavigationEntry,
+                        onUp = onFillerUp ?: onSeasonUp,
+                        onDown = onFillerDown ?: onSeasonDown,
+                        isEnhanced = true,
+                    )
+                }
+                trailing?.invoke()
+            }
         } else if (hasSeasonPosters) {
             Crossfade(
                 targetState = seasonViewMode,
@@ -1210,7 +1145,7 @@ private fun SeasonTextChipScrollRow(
     seasonArrows: SoftArrowScroll = rememberSoftArrowScroll(seasonListState),
 ) {
     var previewRowBounds by remember { mutableStateOf(Rect.Zero) }
-    val rowNavigation = rememberSeriesRowNavigation(seasonListState, seasons)
+    val rowNavigation = rememberSeriesRowNavigation(seasonListState, seasons, releaseRight = isEnhanced)
     BindRemoteNavigationFocusDestination(navigationEntry) {
         val index = seasons.indexOf(currentSeason).coerceAtLeast(0)
         val visible = seasonListState.layoutInfo.visibleItemsInfo.any { it.index == index }
@@ -1291,11 +1226,11 @@ private fun SeasonTextChipScrollRow(
     }
 
     val rowContentPadding = if (scrollPostersLayoutEnabled) {
-        PaddingValues(vertical = if (isEnhanced) 12.dp else 0.dp)
+        PaddingValues(vertical = if (isEnhanced) 6.dp else 0.dp)
     } else {
         PaddingValues(
             horizontal = horizontalScrollPadding,
-            vertical = if (isEnhanced) 12.dp else 0.dp,
+            vertical = if (isEnhanced) 6.dp else 0.dp,
         )
     }
 
@@ -1339,14 +1274,21 @@ private fun SeasonTextChipScrollRow(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .then(if (isSelected) {
+                                    .then(if (isEnhanced) {
+                                        // Mock pills: the selected season filled light, the rest outlined.
+                                        Modifier
+                                            .height(36.dp)
+                                            .clip(SeasonPillShape)
+                                            .background(if (isSelected) SeasonPillSelectedFill else SeasonPillScrim)
+                                            .border(1.dp, if (isSelected) SeasonPillSelectedFill else SeasonPillBorder, SeasonPillShape)
+                                    } else if (isSelected) {
                                         Modifier.navigationGlass(
                                             shape = RoundedCornerShape(sizing.seasonChipRadius),
                                             backgroundOnly = true,
                                         )
-                                    } else if (!isEnhanced) {
+                                    } else {
                                         Modifier.clip(RoundedCornerShape(sizing.seasonChipRadius))
-                                    } else Modifier)
+                                    })
                                     .then(rowNavigation.itemModifier(index))
                                     .remoteNavigationFocusDestination(navigationEntry.takeIf { isSelected })
                                     .remoteNavigationDown(onSeasonDown)
@@ -1358,29 +1300,28 @@ private fun SeasonTextChipScrollRow(
                                             onSelect(season)
                                         },
                                         onLongClick = onSecondaryClick,
-                                        zoomCornerRadius = sizing.seasonChipRadius,
+                                        zoomCornerRadius = if (isEnhanced) 18.dp else sizing.seasonChipRadius,
                                         hoverScaleEnabled = false,
                                     )
                                     .padding(
-                                        horizontal = sizing.seasonChipHorizontalPadding,
-                                        vertical = sizing.seasonChipVerticalPadding,
+                                        horizontal = if (isEnhanced) 16.dp else sizing.seasonChipHorizontalPadding,
+                                        vertical = if (isEnhanced) 0.dp else sizing.seasonChipVerticalPadding,
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = season.label(),
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontSize = sizing.seasonChipTextSize,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        shadow = if (isEnhanced) {
-                                            androidx.compose.ui.graphics.Shadow(
-                                                color = Color.Black.copy(alpha = 0.65f),
-                                                offset = androidx.compose.ui.geometry.Offset(0f, 2f),
-                                                blurRadius = 8f,
-                                            )
-                                        } else null,
-                                    ),
-                                    color = if (isSelected) {
+                                    style = if (isEnhanced) {
+                                        MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    } else {
+                                        MaterialTheme.typography.bodyLarge.copy(
+                                            fontSize = sizing.seasonChipTextSize,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        )
+                                    },
+                                    color = if (isEnhanced) {
+                                        if (isSelected) Color(0xFF111111) else Color(0xFFF5F7F8)
+                                    } else if (isSelected) {
                                         MaterialTheme.colorScheme.onBackground
                                     } else {
                                         MaterialTheme.colorScheme.onBackground.copy(alpha = 0.98f)
@@ -1708,8 +1649,10 @@ private fun ViewListButton(
     onDown: (suspend () -> Unit)?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLeft: (suspend () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val keyScope = rememberCoroutineScope()
     val pillShape = RoundedCornerShape(NuvioTokens.Radius.full)
 
     Box(
@@ -1723,7 +1666,11 @@ private fun ViewListButton(
             .remoteNavigationUp(onUp)
             .remoteNavigationDown(onDown)
             .onPreviewKeyEvent { event ->
-                if (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) true else false
+                // Sideways stays put, except Left back to the season pills when this sits in their row.
+                if (event.key == Key.DirectionLeft && onLeft != null && event.type == KeyEventType.KeyDown) {
+                    keyScope.launch { onLeft() }
+                }
+                event.key == Key.DirectionLeft || event.key == Key.DirectionRight
             }
             .remoteNavigationTarget(shape = pillShape)
             .clickable(
@@ -1830,6 +1777,18 @@ private fun SeasonPosterButton(
     }
 }
 
+@Composable
+private fun Modifier.episodeHoverHighlight(
+    episode: MetaVideo,
+    onEpisodeHighlight: ((MetaVideo?) -> Unit)?,
+): Modifier {
+    if (onEpisodeHighlight == null) return this
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsRemoteHoveredAsState()
+    LaunchedEffect(hovered, episode.id) { if (hovered) onEpisodeHighlight(episode) }
+    return hoverable(source)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeHorizontalRow(
@@ -1837,6 +1796,7 @@ private fun EpisodeHorizontalRow(
     fixedPath: Boolean = false,
     rememberedEpisode: MetaVideo? = null,
     onEpisodeFocused: ((MetaVideo) -> Unit)? = null,
+    onEpisodeHighlight: ((MetaVideo?) -> Unit)? = null,
     firstEpisodeFocus: RemoteNavigationFocusDestination? = null,
     onEpisodeUp: (suspend () -> Unit)? = null,
     onEpisodeDown: (suspend () -> Unit)? = null,
@@ -1919,6 +1879,13 @@ private fun EpisodeHorizontalRow(
     val interactionSource = remember { MutableInteractionSource() }
     val isRowHovered by interactionSource.collectIsRemoteHoveredAsState()
     val showNavButtons = !isDesktop || isRowHovered
+    // The hero follows the rail: once neither pointer nor focus is on it, the series comes back.
+    var rowFocused by remember { mutableStateOf(false) }
+    if (onEpisodeHighlight != null) {
+        LaunchedEffect(isRowHovered, rowFocused) {
+            if (!isRowHovered && !rowFocused) onEpisodeHighlight(null)
+        }
+    }
     val rowHazeState = rememberHazeState()
     val glowOutset = if (isDesktop && rememberPosterCardStyleUiState().glowEnabled) PosterGlowOutset else 0.dp
     val rowHoverInset = maxOf(if (isDesktop) DesktopPosterRowHoverInset else 0.dp, glowOutset)
@@ -1984,7 +1951,10 @@ private fun EpisodeHorizontalRow(
         PosterShelfScrollOwner(shelfController, explicitRevealOnly = fixedPath && shelfController != null) {
             LazyRow(
                 state = listState,
-                modifier = Modifier.onFocusChanged { if (it.hasFocus) hasPositioned = true }
+                modifier = Modifier.onFocusChanged {
+                    if (it.hasFocus) hasPositioned = true
+                    rowFocused = it.hasFocus
+                }
                     .remoteNavigationUp(onEpisodeUp.takeIf { fixedPath })
                     .remoteNavigationDown(onEpisodeDown.takeIf { fixedPath })
                     .remoteNavigationGroup(rememberRow = true).then(rowModifier)
@@ -2010,7 +1980,13 @@ private fun EpisodeHorizontalRow(
                         CompositionLocalProvider(LocalPosterShelfItem provides shelfController?.let { PosterShelfItem(it, episodeKeys[index], index) }) {
                             EpisodeHorizontalCard(
                                 modifier = Modifier.remoteNavigationFocusDestination(firstEpisodeFocus.takeIf { index == entryIndex })
-                                    .onFocusChanged { if (it.isFocused) onEpisodeFocused?.invoke(episode) }
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            onEpisodeFocused?.invoke(episode)
+                                            onEpisodeHighlight?.invoke(episode)
+                                        }
+                                    }
+                                    .episodeHoverHighlight(episode, onEpisodeHighlight)
                                     .remoteNavigationUp(onEpisodeUp).remoteNavigationDown(onEpisodeDown),
                                 video = episode,
                                 fallbackImage = fallbackImage,
@@ -2932,3 +2908,8 @@ private fun formatEpisodeRating(rating: Double): String {
     val tenth = (roundedTenths % 10).absoluteValue
     return "$whole.$tenth"
 }
+
+private val SeasonPillShape = RoundedCornerShape(18.dp)
+private val SeasonPillSelectedFill = Color(0xFFF5F7F8)
+private val SeasonPillBorder = Color.White.copy(alpha = 0.2f)
+private val SeasonPillScrim = Color(0xFF0D0D0D).copy(alpha = 0.45f)
