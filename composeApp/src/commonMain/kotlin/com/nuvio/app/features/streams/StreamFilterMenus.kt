@@ -539,15 +539,19 @@ private fun StreamFilterMenu(settings: StreamFilterSettings, streams: List<Strea
 private val FilterMenuWidth = 320.dp
 private val FilterMenuMaxHeight = 560.dp
 
-/** Scrolls the filter menu itself so a scrollbar can sit beside the options. */
+/** Scrolls the menu itself so a scrollbar can sit beside the options. Also used by the stream metadata dropdown. */
 @Composable
-private fun FilterMenuViewport(content: @Composable () -> Unit) {
+internal fun FilterMenuViewport(
+    width: Dp = FilterMenuWidth,
+    maxHeightCap: Dp = FilterMenuMaxHeight,
+    content: @Composable () -> Unit,
+) {
     val density = LocalDensity.current
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     // Leave room for the anchor chip and the popup margins.
-    val maxHeight = (windowHeight - 160.dp).coerceIn(200.dp, FilterMenuMaxHeight)
+    val maxHeight = (windowHeight - 160.dp).coerceIn(200.dp, maxHeightCap)
     val scrollState = rememberScrollState()
-    Box(Modifier.then(FilterMenuViewportLayout(FilterMenuWidth, maxHeight)).heightIn(max = maxHeight)) {
+    Box(Modifier.then(FilterMenuViewportLayout(width, maxHeight)).heightIn(max = maxHeight)) {
         Column(
             Modifier
                 .fillMaxWidth()
