@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.IndexRailMark
 import com.nuvio.app.core.ui.LocalRemoteNavigation
@@ -31,10 +30,9 @@ import kotlin.math.abs
 internal data class HomeCatalogRailEntry(val key: Any, val title: String, val lazyIndex: Int)
 
 private val catalogBarShadow = Shadow(
-    radius = 3.dp,
-    color = Color.Black.copy(alpha = 0.85f),
-    spread = 1.dp,
-    offset = DpOffset(0.dp, 1.dp),
+    radius = 6.dp,
+    color = Color.Black.copy(alpha = 0.4f),
+    spread = 0.dp,
 )
 
 @Composable
@@ -80,10 +78,10 @@ internal fun HomeCatalogRail(
     }
 
     val itemHeight = when {
-        entries.size >= 30 -> 12.dp
-        entries.size >= 20 -> 14.dp
-        entries.size >= 12 -> 16.dp
-        else -> 18.dp
+        entries.size >= 30 -> 11.dp
+        entries.size >= 20 -> 12.5.dp
+        entries.size >= 12 -> 14.5.dp
+        else -> 16.dp
     }
     LazyColumn(
         state = railState,
@@ -147,6 +145,8 @@ internal fun HomeCatalogRail(
                 barShadow = catalogBarShadow,
                 inactiveBarAlpha = 0.8f,
                 showHoverAndSelection = false,
+                idleBarWidth = 10.dp,
+                expandActive = false,
             )
         }
     }

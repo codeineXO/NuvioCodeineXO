@@ -158,6 +158,8 @@ internal fun IndexRailMark(
     barShadow: Shadow? = null,
     inactiveBarAlpha: Float = 0.6f,
     showHoverAndSelection: Boolean = true,
+    idleBarWidth: Dp = 16.dp,
+    expandActive: Boolean = true,
 ) {
     val tooltip = rememberTooltipState()
     var focused by remember { mutableStateOf(false) }
@@ -169,12 +171,12 @@ internal fun IndexRailMark(
         onHoverChanged?.invoke(hovered)
     }
 
-    val isDirectlyExpanded = active || (expanded ?: ((focused && showFocus) || hovered))
+    val isDirectlyExpanded = (active && expandActive) || (expanded ?: ((focused && showFocus) || hovered))
     val markWidth by animateDpAsState(
         when {
             isDirectlyExpanded -> 28.dp
             isAdjacent -> 22.dp
-            else -> 16.dp
+            else -> idleBarWidth
         }
     )
     val barThickness by animateDpAsState(
@@ -186,7 +188,7 @@ internal fun IndexRailMark(
     )
     val barAlpha by animateFloatAsState(
         when {
-            isDirectlyExpanded -> 1f
+            isDirectlyExpanded || active -> 1f
             isAdjacent -> 0.85f
             else -> inactiveBarAlpha
         }
