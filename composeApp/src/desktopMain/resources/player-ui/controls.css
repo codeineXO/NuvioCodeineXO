@@ -4345,6 +4345,25 @@ button.action:focus-visible {
   outline: none;
 }
 
+/* Panel rows and chips sit flush against scrolling lists and filter rows, which clip an outside
+   ring; draw it inside instead (both player UI styles). */
+.modal-layer :is(.track-list, .filter-row) > :is(button, [tabindex]):focus-visible,
+.modal-layer .track-list .track-row:focus-visible,
+#subtitleStyleReset:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The light-blue focus ring disappears on accent-filled controls (selected rows, pressed toggles,
+   primary buttons) and on the selected episode's focus-coloured border: use white there, and the
+   accent on white selected chips/tabs. */
+.modal-layer :is(.selected, .current, .primary, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible {
+  outline-color: #fff;
+}
+
+.modal-layer :is(.filter-chip.selected, .filter-chip[aria-selected="true"]):focus-visible {
+  outline-color: var(--theme-accent, #3b82f6);
+}
+
 .track-empty {
   padding: 36px 12px 44px;
   color: rgba(255, 255, 255, .64);

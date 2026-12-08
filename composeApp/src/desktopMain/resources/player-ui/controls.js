@@ -5390,24 +5390,152 @@ const isTextEntryTarget = target => {
   return Boolean(element && element.type !== "range");
 };
 
-// Eye filter panel is static markup (switches, sliders, chips, hex field), so it gets its own
-// arrow navigation: Up/Down (and Left/Right outside sliders/text) move focus; sliders keep
-// Left/Right for adjusting and the hex field keeps them for the caret.
-const handleEyeFilterArrowKey = event => {
-  if (!eyeFilterModal) return false;
+// Panel arrow navigation is spatial: Up/Down move vertically, Left/Right along a row or across
+// columns, without wrapping. Close buttons stay reachable with Tab and the mouse only.
+const panelArrowFocusables = scope => Array.from(scope.querySelectorAll(
+  'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'
+)).filter(el => !(el.id && el.id.endsWith("CloseButton"))
+  && !el.closest("[hidden]")
+  && (el.offsetWidth > 0 || el.offsetHeight > 0));
+
+// `cache` maps each visited ancestor to whether it scrolls, so a long list costs one style read
+// per ancestor instead of one per row.
+const panelScrollParent = (el, stop, cache = new Map()) => {
+  for (let node = el.parentElement; node && node !== stop; node = node.parentElement) {
+    let scrolls = cache.get(node);
+    if (scrolls === undefined) {
+      const style = getComputedStyle(node);
+      scrolls = (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight)
+        || (/(auto|scroll)/.test(style.overflowX) && node.scrollWidth > node.clientWidth);
+      cache.set(node, scrolls);
+    }
+    if (scrolls) return node;
+  }
+  return null;
+};
+
+const spatialPanelTarget = (from, code, candidates, stop) => {
+  const origin = from.getBoundingClientRect();
+  const scrollCache = new Map();
+  const originScroller = panelScrollParent(from, stop, scrollCache);
+  const vertical = code === "ArrowDown" || code === "ArrowUp";
+  const slack = 4;
+  const hits = [];
+  for (const el of candidates) {
+    if (el === from || el.contains(from) || from.contains(el)) continue;
+    let rect = el.getBoundingClientRect();
+    // Rows scrolled out of another list's viewport must not be picked by their off-screen position.
+    const scroller = panelScrollParent(el, stop, scrollCache);
+    if (scroller && scroller !== originScroller) {
+      const clip = scroller.getBoundingClientRect();
+      const left = Math.max(rect.left, clip.left);
+      const right = Math.min(rect.right, clip.right);
+      const top = Math.max(rect.top, clip.top);
+      const bottom = Math.min(rect.bottom, clip.bottom);
+      if (right <= left || bottom <= top) continue;
+      rect = { left, right, top, bottom };
+    }
+    let primary;
+    if (code === "ArrowDown") {
+      if (rect.top < origin.bottom - slack) continue;
+      primary = rect.top - origin.bottom;
+    } else if (code === "ArrowUp") {
+      if (rect.bottom > origin.top + slack) continue;
+      primary = origin.top - rect.bottom;
+    } else if (code === "ArrowRight") {
+      if (rect.left < origin.right - slack) continue;
+      primary = rect.left - origin.right;
+    } else {
+      if (rect.right > origin.left + slack) continue;
+      primary = origin.left - rect.right;
+    }
+    const gap = vertical
+      ? Math.max(0, rect.left - origin.right, origin.left - rect.right)
+      : Math.max(0, rect.top - origin.bottom, origin.top - rect.bottom);
+    // Left/Right only move along the same row (or across columns at the same height).
+    if (!vertical && gap > 0) continue;
+    const centerOffset = vertical
+      ? Math.abs((rect.left + rect.right) - (origin.left + origin.right)) / 2
+      : Math.abs((rect.top + rect.bottom) - (origin.top + origin.bottom)) / 2;
+    // Anything inside the origin's scroll area counts as local, nested scrolling rows included.
+    const local = Boolean(originScroller && originScroller.contains(el));
+    hits.push({ el, rect, primary: Math.max(0, primary), gap, centerOffset, local });
+  }
+  if (!hits.length) return null;
+  // Stay inside the current list/scroll area while it has something in that direction, so a long
+  // list keeps scrolling instead of jumping to a neighbouring column or the tab row.
+  const local = hits.filter(hit => hit.local);
+  const pool = local.length ? local : hits;
+  // Nearest row (or column) first: everything overlapping the closest candidate along the
+  // movement axis counts as that row; then pick the one best aligned with the origin.
+  const nearest = pool.reduce((a, b) => (b.primary < a.primary ? b : a));
+  const band = pool.filter(hit => vertical
+    ? hit.rect.top < nearest.rect.bottom && hit.rect.bottom > nearest.rect.top
+    : hit.rect.left < nearest.rect.right && hit.rect.right > nearest.rect.left);
+  band.sort((a, b) => a.gap - b.gap || a.centerOffset - b.centerOffset);
+  let target = band[0].el;
+  // Entering a tab/filter row from outside lands on its selected chip, not whichever is closest.
+  const row = target.classList.contains("filter-chip") ? target.closest(".filter-row") : null;
+  if (row && !row.contains(from)) {
+    const selected = Array.from(row.querySelectorAll(".filter-chip.selected")).find(el => candidates.includes(el));
+    if (selected) target = selected;
+  }
+  return target;
+};
+
+// Moves focus inside an open panel. Always consumes the arrow so it never falls through to seek/volume.
+const handlePanelArrowKey = (event, modalEl) => {
   const active = document.activeElement;
   const horizontal = event.code === "ArrowLeft" || event.code === "ArrowRight";
-  if (horizontal && active && (active.type === "range" || isTextEntryTarget(active))) return true;
-  const items = Array.from(eyeFilterModal.querySelectorAll(
-    ".eye-filter-track-list button:not([disabled]), .eye-filter-track-list input:not([disabled])"
-  )).filter(el => !el.closest("[hidden]") && (el.offsetWidth > 0 || el.offsetHeight > 0));
-  if (!items.length) return false;
+  // Sliders keep Left/Right for adjusting their value.
+  if (horizontal && active && active.type === "range" && modalEl.contains(active)) return;
   event.preventDefault();
-  const current = items.indexOf(active);
-  const forward = event.code === "ArrowDown" || event.code === "ArrowRight";
-  const next = current < 0 ? 0 : (current + (forward ? 1 : -1) + items.length) % items.length;
-  items[next].focus();
-  return true;
+  const candidates = panelArrowFocusables(modalEl);
+  if (!candidates.length) return;
+  const onCloseButton = Boolean(active && active.id && active.id.endsWith("CloseButton"));
+  if (!active || !modalEl.contains(active) || (!candidates.includes(active) && !onCloseButton)) {
+    focusPanelEntry(modalEl, candidates);
+    return;
+  }
+  const target = spatialPanelTarget(active, event.code, candidates, modalEl);
+  if (target) target.focus();
+};
+
+// First arrow press in a panel lands on the selected item of its main list (or its first control).
+const focusPanelEntry = (modalEl, candidates) => {
+  let items;
+  if (activeModal === "subtitles") {
+    items = candidates.filter(el => el.classList.contains("subtitle-language-row"));
+  } else if (activeModal === "chapters") {
+    items = candidates.filter(el => el.classList.contains("chapter-row"));
+  } else {
+    items = candidates.filter(el => el.classList.contains("track-row"));
+  }
+  // An empty result list falls back to the selected tab, so the user can pick another one.
+  if (!items.length) items = candidates.filter(el => el.classList.contains("filter-chip") && el.classList.contains("selected"));
+  const pool = items.length ? items : candidates;
+  const target = pool.find(el => el.classList.contains("selected") || el.classList.contains("current")) || pool[0];
+  target.focus();
+};
+
+// Switching a Sources/Episodes tab from its list rebuilds the list: keep focus on the new list's
+// current/first row, or on the selected tab when the new list is empty.
+const keepFocusInSwitchedList = modalEl => {
+  const settle = () => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== root && modalEl.contains(active) && active.isConnected) return true;
+    const candidates = panelArrowFocusables(modalEl);
+    const rows = candidates.filter(el => el.classList.contains("track-row") && el.closest(".track-list"));
+    const target = rows.find(el => el.classList.contains("selected") || el.classList.contains("current"))
+      || rows[0]
+      || candidates.find(el => el.classList.contains("filter-chip") && el.classList.contains("selected"));
+    if (!target) return false;
+    target.focus({ preventScroll: false });
+    return true;
+  };
+  // Lists may render on the next frame (or once the host answers), so check again after it.
+  settle();
+  window.requestAnimationFrame(settle);
 };
 
 const requestPlaybackState = (eventType, revealControls) => {
@@ -8848,23 +8976,11 @@ document.addEventListener("keydown", event => {
     }
     return;
   }
-  if (activeModal === "eyeFilter" && event.code.startsWith("Arrow") && handleEyeFilterArrowKey(event)) {
-    return;
-  }
   // Single-line hex fields keep Left/Right for the caret but must not trap Up/Down.
   if (activeModal && (event.code === "ArrowUp" || event.code === "ArrowDown")
       && event.target && event.target.classList && event.target.classList.contains("color-hex-input")) {
     const modalEl = isPartyConfirmOpen() ? partyConfirm : modalByName[activeModal];
-    const focusable = modalEl
-      ? Array.from(modalEl.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'))
-        .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0)
-      : [];
-    const currentIndex = focusable.indexOf(event.target);
-    if (currentIndex >= 0 && focusable.length > 1) {
-      event.preventDefault();
-      const step = event.code === "ArrowDown" ? 1 : -1;
-      focusable[(currentIndex + step + focusable.length) % focusable.length].focus();
-    }
+    if (modalEl) handlePanelArrowKey(event, modalEl);
     return;
   }
   if (isTextEntryTarget(event.target)) {
@@ -8878,79 +8994,33 @@ document.addEventListener("keydown", event => {
     return;
   }
 
-  if ((activeModal === "episodes" || activeModal === "sources") && (event.code === "ArrowLeft" || event.code === "ArrowRight")) {
-    const chips = Array.from(document.querySelectorAll('.filter-chip:not([hidden])')).filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
-    if (chips.length > 0) {
-      let selectedIndex = chips.findIndex(el => el.classList.contains('selected'));
-      if (selectedIndex === -1) selectedIndex = 0;
-      let nextIndex = selectedIndex;
-      if (event.code === "ArrowRight") {
-        nextIndex = selectedIndex < chips.length - 1 ? selectedIndex + 1 : 0;
-      } else {
-        nextIndex = selectedIndex > 0 ? selectedIndex - 1 : chips.length - 1;
-      }
-      if (nextIndex !== selectedIndex) {
-        event.preventDefault();
-        chips[nextIndex].click();
-      }
-      return;
-    }
-  }
-
-  if (activeModal && event.code.startsWith("Arrow") && (!document.activeElement || document.activeElement.tagName === "BODY" || document.activeElement === root)) {
-    let items;
-    if (activeModal === "subtitles") {
-      items = Array.from(document.querySelectorAll('.subtitle-language-row:not([disabled]):not([hidden])'))
-        .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
-    } else if (activeModal === "chapters") {
-      items = Array.from(chapterList.querySelectorAll('.chapter-row:not([disabled]):not([hidden])'))
-        .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
-    } else if (activeModal === "shaders" && shaderOptionList) {
-      // Steppers stay focusable even when every row is disabled (both features off).
-      items = Array.from(shaderOptionList.querySelectorAll('button:not([disabled]):not([hidden])'))
-        .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
-    } else {
-      const scope = modalByName[activeModal] || document;
-      items = Array.from(scope.querySelectorAll('.track-row:not([disabled]):not([hidden])'))
-        .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
-    }
-    if (items.length) {
-      let selectedIndex = items.findIndex(el => el.classList.contains('selected') || el.classList.contains('current'));
-      if (selectedIndex === -1) selectedIndex = 0;
-      let nextIndex = selectedIndex;
-      if (event.code === 'ArrowDown' || event.code === 'ArrowRight') {
-        nextIndex = selectedIndex < items.length - 1 ? selectedIndex + 1 : 0;
-      } else if (event.code === 'ArrowUp' || event.code === 'ArrowLeft') {
-        nextIndex = selectedIndex > 0 ? selectedIndex - 1 : items.length - 1;
-      }
-      event.preventDefault();
-      items[nextIndex].focus();
-      return;
-    }
-  }
-
-  if (activeModal && event.code.startsWith("Arrow") && document.activeElement && document.activeElement.tagName !== "BODY" && document.activeElement !== root) {
+  if (activeModal && event.code.startsWith("Arrow")) {
     const modalEl = isPartyConfirmOpen() ? partyConfirm : modalByName[activeModal];
     if (!modalEl) return;
-    const focusable = Array.from(modalEl.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'))
-      .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
-    if (focusable.length) {
-      const currentIndex = focusable.indexOf(document.activeElement);
-      if (currentIndex >= 0) {
-        if (event.code === 'ArrowRight' || event.code === 'ArrowDown') {
-          event.preventDefault();
-          const next = (currentIndex + 1) % focusable.length;
-          focusable[next].focus();
-          return;
+    const active = document.activeElement;
+    const horizontal = event.code === "ArrowLeft" || event.code === "ArrowRight";
+    // Sources/Episodes: Left/Right from inside the episode/results list switch the season/addon tab
+    // at once. On a tab they only move focus along the row (Enter selects), like every other panel.
+    const inResultList = Boolean(active && modalEl.contains(active) && active.closest(".track-list"));
+    if (horizontal && (activeModal === "episodes" || activeModal === "sources") && inResultList) {
+      const chips = Array.from(modalEl.querySelectorAll(".filter-chip:not([hidden])"))
+        .filter(el => !el.closest("[hidden]") && (el.offsetWidth > 0 || el.offsetHeight > 0));
+      if (chips.length > 0) {
+        event.preventDefault();
+        let selectedIndex = chips.findIndex(el => el.classList.contains("selected"));
+        if (selectedIndex === -1) selectedIndex = 0;
+        const nextIndex = event.code === "ArrowRight"
+          ? (selectedIndex + 1) % chips.length
+          : (selectedIndex - 1 + chips.length) % chips.length;
+        if (nextIndex !== selectedIndex) {
+          chips[nextIndex].click();
+          keepFocusInSwitchedList(modalEl);
         }
-        if (event.code === 'ArrowLeft' || event.code === 'ArrowUp') {
-          event.preventDefault();
-          const next = currentIndex > 0 ? currentIndex - 1 : focusable.length - 1;
-          focusable[next].focus();
-          return;
-        }
+        return;
       }
     }
+    handlePanelArrowKey(event, modalEl);
+    return;
   }
 
   // Panels, overlays and filters also work while a panel is open; everything else waits for it to close.

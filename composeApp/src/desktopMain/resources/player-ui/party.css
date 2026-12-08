@@ -1258,3 +1258,14 @@
     transition-duration: 1ms;
   }
 }
+
+/* The party panel scrolls edge to edge, which clips an outside ring; draw every ring inside. */
+#partyModal :is(button, [tabindex]):focus-visible {
+  outline: 2px solid var(--theme-focus);
+  outline-offset: -2px;
+}
+
+/* Accent/danger-filled buttons would hide the light-blue ring. */
+#partyModal :is(.primary, .danger, .selected, [aria-pressed="true"]):focus-visible {
+  outline-color: #fff;
+}
