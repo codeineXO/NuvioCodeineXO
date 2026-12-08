@@ -486,6 +486,11 @@
     <string name="compose_player_resize_fit">Fit</string>
     <string name="compose_player_resize_stretch">Stretch</string>
     <string name="compose_player_resize_zoom">Zoom</string>
+    <string name="compose_player_resize_crop">Crop</string>
+    <string name="compose_player_resize_slight_zoom">Slight zoom</string>
+    <string name="compose_player_resize_cinema_zoom">Cinema zoom</string>
+    <string name="compose_player_resize_fit_height">Fit height</string>
+    <string name="compose_player_resize_fit_width">Fit width</string>
     <string name="compose_player_seek_back_10">Seek backward 10 seconds</string>
     <string name="compose_player_seek_delta_backward">-%1$ds</string>
     <string name="compose_player_seek_delta_forward">+%1$ds</string>

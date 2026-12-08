@@ -1143,6 +1143,10 @@ internal class NativePlayerController(
                     PlayerResizeMode.Fill -> 1
                     PlayerResizeMode.Zoom -> 2
                     PlayerResizeMode.Stretch -> 3
+                    PlayerResizeMode.SlightZoom -> 4
+                    PlayerResizeMode.CinemaZoom -> 5
+                    PlayerResizeMode.FitHeight -> 6
+                    PlayerResizeMode.FitWidth -> 7
                 },
             )
         }
@@ -3169,6 +3173,17 @@ internal fun PlayerControlsState.toControlsJson(
         appendJsonField("pauseOverlayDescription", pauseOverlayDescription)
         append(',')
         appendJsonField("resizeModeLabel", resizeModeLabel)
+        append(',')
+        append("\"resizeModeOptions\":[")
+        resizeModeOptions.forEachIndexed { index, option ->
+            if (index > 0) append(',')
+            append("{\"value\":").append(option.value).append(",\"label\":").append(option.label.toJsonString()).append('}')
+        }
+        append(']')
+        append(',')
+        appendJsonField("resizeModeValue", resizeModeValue)
+        append(',')
+        appendJsonField("resizeModePanelTitle", resizeModePanelTitle)
         append(',')
         appendJsonField("playbackSpeedLabel", playbackSpeedLabel)
         append(',')

@@ -39,7 +39,6 @@ internal object RemotePlayerLink {
         "enhance" to "codeineShadersButton",
         "speed" to "codeineSpeedButton",
         "quality" to "codeineQualityButton",
-        "aspect" to "codeineResizeButton",
         "eyeFilter" to "codeineEyeFilterButton",
         "chapters" to "codeineChaptersButton",
         "fullscreen" to "codeineFullscreenButton",
@@ -92,6 +91,11 @@ internal object RemotePlayerLink {
     }
 
     fun click(name: String) {
+        // The PC's aspect button opens a picker; the phone row keeps cycling like the R key.
+        if (name == "aspect") {
+            controller?.remoteEvent("resize", 0.0)
+            return
+        }
         clickable[name]?.let { controller?.remoteClick(it) }
     }
 

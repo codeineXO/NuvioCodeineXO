@@ -180,6 +180,10 @@ const qualityButton = document.getElementById("qualityButton");
 const codeineQualityButton = document.getElementById("codeineQualityButton");
 const speedOptionList = document.getElementById("speedOptionList");
 const speedPanelTitle = document.getElementById("speedPanelTitle");
+const aspectModal = document.getElementById("aspectModal");
+const aspectCloseButton = document.getElementById("aspectCloseButton");
+const aspectOptionList = document.getElementById("aspectOptionList");
+const aspectPanelTitle = document.getElementById("aspectPanelTitle");
 const shaderModal = document.getElementById("shaderModal");
 const shaderCloseButton = document.getElementById("shaderCloseButton");
 const shaderOptionList = document.getElementById("shaderOptionList");
@@ -1931,6 +1935,7 @@ const modalByName = {
   audio: audioModal,
   subtitles: subtitleModal,
   speed: speedModal,
+  aspect: aspectModal,
   quality: qualityModal,
   shaders: shaderModal,
   eyeFilter: eyeFilterModal,
@@ -2141,6 +2146,31 @@ const renderSpeedOptionList = () => {
   });
   lastRenderedModal = "speed";
   lastRenderedModalSignature = getSpeedModalSignature();
+};
+
+const renderAspectOptionList = () => {
+  if (!aspectOptionList) return;
+  aspectOptionList.textContent = "";
+  if (aspectPanelTitle) aspectPanelTitle.textContent = state.resizeModePanelTitle || "Aspect ratio";
+  (state.resizeModeOptions || []).forEach(opt => {
+    const isSelected = opt.value === state.resizeModeValue;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = `track-row${isSelected ? " selected" : ""}`;
+    row.addEventListener("click", event => {
+      event.stopPropagation();
+      // Stays open so modes can be compared; the checkmark follows the new state.
+      if (!isSelected) send("setResizeMode", opt.value);
+    });
+    const labelElement = document.createElement("span");
+    labelElement.className = "track-label";
+    labelElement.textContent = opt.label;
+    row.appendChild(labelElement);
+    row.appendChild(buildCheckIcon());
+    aspectOptionList.appendChild(row);
+  });
+  lastRenderedModal = "aspect";
+  lastRenderedModalSignature = getAspectModalSignature();
 };
 
 const hasHlsQualityOptions = () => Array.isArray(state.hlsQualityOptions) && state.hlsQualityOptions.length > 1;
@@ -4585,6 +4615,12 @@ const getSpeedModalSignature = () => [
   state.playbackSpeedLabel || "",
 ].join("##");
 
+const getAspectModalSignature = () => JSON.stringify([
+  state.resizeModePanelTitle || "",
+  state.resizeModeValue,
+  state.resizeModeOptions || [],
+]);
+
 const getSubtitlesModalSignature = () => {
   const style = state.subtitleStyle || {};
   return [
@@ -4736,6 +4772,7 @@ const getActiveModalSignature = modal => {
   if (modal === "audio") return getAudioModalSignature();
   if (modal === "subtitles") return getSubtitlesModalSignature();
   if (modal === "speed") return getSpeedModalSignature();
+  if (modal === "aspect") return getAspectModalSignature();
   if (modal === "quality") return getQualityModalSignature();
   if (modal === "shaders") return getShaderModalSignature();
   if (modal === "eyeFilter") return `${state.eyeFilterEnabled}##${state.eyeFilterColor}##${state.eyeFilterOpacity}##${state.grainFilterEnabled}`;
@@ -4764,6 +4801,7 @@ const renderActiveModal = (modalOpened = false, force = false) => {
   if (activeModal === "audio") renderAudioTrackList();
   else if (activeModal === "subtitles") renderSubtitleModal();
   else if (activeModal === "speed") renderSpeedOptionList();
+  else if (activeModal === "aspect") renderAspectOptionList();
   else if (activeModal === "quality") renderQualityOptionList();
   else if (activeModal === "shaders") renderShaderOptionList();
   else if (activeModal === "eyeFilter") renderEyeFilterModal();
@@ -6238,6 +6276,14 @@ document.querySelectorAll("[data-command]").forEach(button => {
       cycleSubtitleTrack();
       return;
     }
+    if (command === "resize") {
+      event.preventDefault();
+      event.stopPropagation();
+      noteChromeActivity(true);
+      queueSettingToast("resize");
+      send("resize", 0);
+      return;
+    }
   });
   button.addEventListener("click", event => {
     event.stopPropagation();
@@ -6272,6 +6318,11 @@ document.querySelectorAll("[data-command]").forEach(button => {
     }
     if (command === "speed") {
       openPlayerModal("speed");
+      return;
+    }
+    if (command === "resize") {
+      // The button opens the picker; the R shortcut and right-click still cycle.
+      openPlayerModal("aspect");
       return;
     }
     if (command === "quality") {
@@ -6610,7 +6661,7 @@ sourceCloseButton.addEventListener("click", event => {
   event.stopPropagation();
   closePlayerModal();
 });
-[speedCloseButton, qualityCloseButton, shaderCloseButton, audioCloseButton, subtitleCloseButton].forEach(btn => {
+[speedCloseButton, aspectCloseButton, qualityCloseButton, shaderCloseButton, audioCloseButton, subtitleCloseButton].forEach(btn => {
   if (btn) {
     btn.addEventListener("click", event => {
       event.stopPropagation();
@@ -7659,7 +7710,6 @@ codeineQuickDrawer.addEventListener("focusout", event => {
 codeineDrawerItems.addEventListener("click", event => {
   const action = event.target.closest("button");
   if (!action) return;
-  if (action === codeineResizeButton || action.dataset.command === "resize") return;
   closeQuickMenu();
 }, true);
 

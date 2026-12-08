@@ -156,6 +156,11 @@ enum class PlayerResizeMode {
     Fill,
     Zoom,
     Stretch,
+    // Desktop only (mpv video-zoom); other platforms fall back to Fit.
+    SlightZoom,
+    CinemaZoom,
+    FitHeight,
+    FitWidth,
 }
 
 enum class AndroidPlaybackEngine(

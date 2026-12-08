@@ -625,6 +625,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         pauseOverlayEpisodeTitle = localizedEpisodeTitle(activeEpisodeTitle, activeEpisodeNumber) ?: activeEpisodeTitle.orEmpty(),
         pauseOverlayDescription = activePauseDescription?.takeUnless { it.isBlank() }.orEmpty(),
         resizeModeLabel = stringResource(resizeMode.labelRes),
+        resizeModeOptions = availableResizeModes.map { mode ->
+            PlayerControlResizeModeOption(value = mode.ordinal, label = stringResource(mode.labelRes))
+        },
+        resizeModeValue = resizeMode.ordinal,
+        resizeModePanelTitle = stringResource(Res.string.player_shortcut_resize),
         playbackSpeedLabel = formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed),
         animeUpscalerEnabled = playerSettingsUiState.animeUpscalerEnabled,
         animeUpscalerModeIndex = playerSettingsUiState.animeUpscalerMode.index,
@@ -1564,6 +1569,10 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(rawType: String, valu
         "setPlaybackSpeed" -> {
             if (!isPartySynced) return false
             selectPlaybackSpeed(value.toFloat())
+        }
+        "setResizeMode" -> {
+            PlayerResizeMode.entries.getOrNull(value.toInt())?.let { selectResizeMode(it) }
+            true
         }
         "setEyeFilterEnabled" -> {
             PlayerSettingsRepository.setEyeFilterEnabled(value >= 0.5)

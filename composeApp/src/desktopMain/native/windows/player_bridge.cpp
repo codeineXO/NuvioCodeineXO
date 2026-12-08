@@ -93,6 +93,7 @@ typedef enum mpv_event_id {
     // mpv's documented "seek request is finished" notification. Values must
     // match libmpv's mpv_event_id exactly.
     MPV_EVENT_PLAYBACK_RESTART = 21,
+    MPV_EVENT_PROPERTY_CHANGE = 22,
 } mpv_event_id;
 
 typedef struct mpv_event {
@@ -145,6 +146,7 @@ struct SecondarySubtitleBounds {
 constexpr UINT kUiTaskTimeoutMs = 2000;
 constexpr UINT kShutdownJoinTimeoutMs = 3000;
 constexpr double kMaxVolumePercent = 200.0;
+constexpr uint64_t kOsdDimensionsObserveId = 0x4E5A;
 
 const wchar_t *kMessageWindowClass = L"NuvioPlayerBridgeMessageWindow";
 const wchar_t *kContainerWindowClass = L"NuvioPlayerBridgeContainerWindow";
@@ -616,6 +618,7 @@ struct MpvApi {
     using mpv_wait_event_fn = mpv_event *(*)(mpv_handle *, double);
     using mpv_wakeup_fn = void (*)(mpv_handle *);
     using mpv_request_log_messages_fn = int (*)(mpv_handle *, const char *);
+    using mpv_observe_property_fn = int (*)(mpv_handle *, uint64_t, const char *, mpv_format);
 
     HMODULE library = nullptr;
     std::once_flag loadOnce;
@@ -637,6 +640,7 @@ struct MpvApi {
     mpv_wait_event_fn waitEvent = nullptr;
     mpv_wakeup_fn wakeup = nullptr;
     mpv_request_log_messages_fn requestLogMessages = nullptr;
+    mpv_observe_property_fn observeProperty = nullptr;
 
     void ensureLoaded() {
         std::call_once(loadOnce, [this]() { load(); });
@@ -699,6 +703,7 @@ struct MpvApi {
         waitEvent = loadSymbol<mpv_wait_event_fn>("mpv_wait_event");
         wakeup = loadSymbol<mpv_wakeup_fn>("mpv_wakeup");
         requestLogMessages = loadSymbol<mpv_request_log_messages_fn>("mpv_request_log_messages");
+        observeProperty = loadSymbol<mpv_observe_property_fn>("mpv_observe_property");
     }
 
     template <typename T>
@@ -2194,25 +2199,51 @@ public:
         return std::max(0.0, std::min(kMaxVolumePercent, doubleProperty("volume", 100.0))) / 100.0;
     }
 
+    // Modes match NativePlayerController: 0 Fit, 1 Fill, 2 Crop, 3 Stretch, 4 Slight zoom,
+    // 5 Cinema zoom, 6 Fit height, 7 Fit width (the Android TV aspect set).
     void setResizeMode(int mode) {
-        switch (mode) {
-            case 1:
-            case 2:
-                setStringProperty("keepaspect", "yes");
-                setStringProperty("panscan", "1.0");
-                setStringProperty("video-unscaled", "no");
-                break;
-            case 3:
-                setStringProperty("keepaspect", "no");
-                setStringProperty("panscan", "0.0");
-                setStringProperty("video-unscaled", "no");
-                break;
-            default:
-                setStringProperty("keepaspect", "yes");
-                setStringProperty("panscan", "0.0");
-                setStringProperty("video-unscaled", "no");
-                break;
-        }
+        // Serialized with refitAspectZoom so a re-fit for the old mode cannot land after a switch.
+        std::lock_guard<std::mutex> aspectLock(aspectMutex);
+        resizeMode.store(mode);
+        const bool crop = mode == 1 || mode == 2;
+        setStringProperty("keepaspect", mode == 3 ? "no" : "yes");
+        setStringProperty("panscan", crop ? "1.0" : "0.0");
+        setStringProperty("video-unscaled", "no");
+        if (mode == 4) setDoubleProperty("video-zoom", std::log2(1.15));
+        else if (mode == 5) setDoubleProperty("video-zoom", std::log2(1.33));
+        else if (mode == 6 || mode == 7) setDoubleProperty("video-zoom", adaptiveAspectZoom(mode));
+        // Modes without a zoom of their own leave a custom-config video-zoom in place.
+        else setAppDoubleProperty("video-zoom", 0.0);
+    }
+
+    // Fit height fills the height of video wider than the window; Fit width fills the width
+    // of video narrower than it. Either is plain Fit when the video already fills that side.
+    double adaptiveAspectZoom(int mode) {
+        const double videoAspect = doubleProperty("video-params/aspect", 0.0);
+        const double osdWidth = doubleProperty("osd-dimensions/w", 0.0);
+        const double osdHeight = doubleProperty("osd-dimensions/h", 0.0);
+        if (!(videoAspect > 0.0) || !(osdWidth > 0.0) || !(osdHeight > 0.0)) return 0.0;
+        const double viewAspect = osdWidth / osdHeight;
+        const double scale = mode == 6 ? videoAspect / viewAspect : viewAspect / videoAspect;
+        return scale > 1.0 ? std::log2(scale) : 0.0;
+    }
+
+    void refitAspectZoom() {
+        std::lock_guard<std::mutex> aspectLock(aspectMutex);
+        const int mode = resizeMode.load();
+        if (mode != 6 && mode != 7) return;
+        const double zoom = adaptiveAspectZoom(mode);
+        if (std::abs(zoom - doubleProperty("video-zoom", 0.0)) > 1e-4) setDoubleProperty("video-zoom", zoom);
+    }
+
+    bool setDoubleProperty(const char *name, double value) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        return mpv && mpvApi().setProperty(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0;
+    }
+
+    bool setAppDoubleProperty(const char *name, double value) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        return mpv && !userOptionSetLocked(name) && mpvApi().setProperty(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0;
     }
 
     long long durationMs() {
@@ -2892,6 +2923,8 @@ private:
     bool rtxVppAttached = false;
     bool rtxHdrAttached = false;
     bool rtxSourceIsHdr = false;  // Set from video-params/gamma on MPV_EVENT_VIDEO_RECONFIG.
+    std::atomic<int> resizeMode{0};  // Aspect mode from setResizeMode; Fit height/width re-fit on resize.
+    std::mutex aspectMutex;  // Taken before mpvMutex, never while holding it.
 
     bool hasAppliedSubtitleStyle = false;
     bool appliedSubtitleUseLibass = false;
@@ -3438,6 +3471,8 @@ private:
             // Verbose until the source is open: the HLS content-type check reads FFmpeg's
             // verbose response lines.
             api.requestLogMessages(mpv, "v");
+            // Window size changes re-fit the Fit height / Fit width aspect modes.
+            api.observeProperty(mpv, kOsdDimensionsObserveId, "osd-dimensions", MPV_FORMAT_NONE);
             setRtxFilterLocked(rtxRequested);
             if (!startupAudioLanguages.empty() && !userOptionSetLocked("alang")) {
                 api.setPropertyString(mpv, "alang", startupAudioLanguages.c_str());
@@ -4013,6 +4048,10 @@ private:
             }
             if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 updateRtxForSource();
+                refitAspectZoom();
+            }
+            if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == kOsdDimensionsObserveId) {
+                refitAspectZoom();
             }
             if (event->event_id == MPV_EVENT_LOG_MESSAGE && event->data) {
                 const auto &message = *static_cast<const mpv_event_log_message *>(event->data);

@@ -138,6 +138,8 @@ data class PlayerControlSubtitleFont(
     val label: String,
 )
 
+data class PlayerControlResizeModeOption(val value: Int, val label: String)
+
 data class PlayerControlInfoItem(
     val label: String,
     val value: String,
@@ -291,6 +293,10 @@ data class PlayerControlsState(
     val pauseOverlayEpisodeTitle: String = "",
     val pauseOverlayDescription: String = "",
     val resizeModeLabel: String = "Fit",
+    /** Picker rows; [PlayerControlResizeModeOption.value] is the [PlayerResizeMode] ordinal. */
+    val resizeModeOptions: List<PlayerControlResizeModeOption> = emptyList(),
+    val resizeModeValue: Int = 0,
+    val resizeModePanelTitle: String = "Aspect ratio",
     val playbackSpeedLabel: String = "1x",
     val holdToSpeedEnabled: Boolean = true,
     val holdToSpeedValue: Float? = 2f,

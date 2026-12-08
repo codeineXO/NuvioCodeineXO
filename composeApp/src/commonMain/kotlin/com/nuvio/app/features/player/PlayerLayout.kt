@@ -17,8 +17,13 @@ import androidx.compose.ui.unit.sp
 import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_player_resize_cinema_zoom
+import nuvio.composeapp.generated.resources.compose_player_resize_crop
 import nuvio.composeapp.generated.resources.compose_player_resize_fill
 import nuvio.composeapp.generated.resources.compose_player_resize_fit
+import nuvio.composeapp.generated.resources.compose_player_resize_fit_height
+import nuvio.composeapp.generated.resources.compose_player_resize_fit_width
+import nuvio.composeapp.generated.resources.compose_player_resize_slight_zoom
 import nuvio.composeapp.generated.resources.compose_player_resize_stretch
 import nuvio.composeapp.generated.resources.compose_player_resize_zoom
 import org.jetbrains.compose.resources.StringResource
@@ -140,27 +145,49 @@ internal fun playerTimelineBottomInsets(metrics: PlayerLayoutMetrics): WindowIns
     }
 }
 
-internal fun PlayerResizeMode.next(): PlayerResizeMode =
-    when (supportedOnCurrentPlatform()) {
-        PlayerResizeMode.Fit -> if (isDesktop) PlayerResizeMode.Zoom else PlayerResizeMode.Fill
-        PlayerResizeMode.Fill -> PlayerResizeMode.Zoom
-        PlayerResizeMode.Zoom -> if (isDesktop) PlayerResizeMode.Stretch else PlayerResizeMode.Fit
-        PlayerResizeMode.Stretch -> PlayerResizeMode.Fit
-    }
+/** Desktop follows the Android TV order; Zoom is shown as "Crop" there (mpv panscan crop). */
+private val desktopResizeModes = listOf(
+    PlayerResizeMode.Fit,
+    PlayerResizeMode.Zoom,
+    PlayerResizeMode.Stretch,
+    PlayerResizeMode.SlightZoom,
+    PlayerResizeMode.CinemaZoom,
+    PlayerResizeMode.FitHeight,
+    PlayerResizeMode.FitWidth,
+)
+
+private val mobileResizeModes = listOf(
+    PlayerResizeMode.Fit,
+    PlayerResizeMode.Fill,
+    PlayerResizeMode.Zoom,
+)
+
+/** The modes this platform offers, in cycle and picker order. */
+internal val availableResizeModes: List<PlayerResizeMode>
+    get() = if (isDesktop) desktopResizeModes else mobileResizeModes
+
+internal fun PlayerResizeMode.next(): PlayerResizeMode {
+    val modes = availableResizeModes
+    return modes[(modes.indexOf(supportedOnCurrentPlatform()) + 1) % modes.size]
+}
 
 internal fun PlayerResizeMode.supportedOnCurrentPlatform(): PlayerResizeMode =
     when {
+        this in availableResizeModes -> this
         isDesktop && this == PlayerResizeMode.Fill -> PlayerResizeMode.Zoom
-        !isDesktop && this == PlayerResizeMode.Stretch -> PlayerResizeMode.Fit
-        else -> this
+        else -> PlayerResizeMode.Fit
     }
 
 internal val PlayerResizeMode.labelRes: StringResource
     get() = when (this) {
         PlayerResizeMode.Fit -> Res.string.compose_player_resize_fit
         PlayerResizeMode.Fill -> Res.string.compose_player_resize_fill
-        PlayerResizeMode.Zoom -> Res.string.compose_player_resize_zoom
+        PlayerResizeMode.Zoom -> if (isDesktop) Res.string.compose_player_resize_crop else Res.string.compose_player_resize_zoom
         PlayerResizeMode.Stretch -> Res.string.compose_player_resize_stretch
+        PlayerResizeMode.SlightZoom -> Res.string.compose_player_resize_slight_zoom
+        PlayerResizeMode.CinemaZoom -> Res.string.compose_player_resize_cinema_zoom
+        PlayerResizeMode.FitHeight -> Res.string.compose_player_resize_fit_height
+        PlayerResizeMode.FitWidth -> Res.string.compose_player_resize_fit_width
     }
 
 internal fun formatPlaybackTime(positionMs: Long): String {

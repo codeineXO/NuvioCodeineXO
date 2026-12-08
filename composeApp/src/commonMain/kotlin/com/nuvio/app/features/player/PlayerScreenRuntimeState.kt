@@ -153,10 +153,7 @@ internal class PlayerScreenRuntime(
     var overlayBottomPadding: Dp = 0.dp
     var sideGestureSystemEdgeExclusionPx: Float = 0f
     var horizontalSeekSystemEdgeExclusionPx: Float = 0f
-    var resizeModeFitLabel: String = ""
-    var resizeModeFillLabel: String = ""
-    var resizeModeZoomLabel: String = ""
-    var resizeModeStretchLabel: String = ""
+    var resizeModeLabels: Map<PlayerResizeMode, String> = emptyMap()
     var downloadedLabel: String = ""
     var airsPrefix: String = ""
     var tbaLabel: String = ""

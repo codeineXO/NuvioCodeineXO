@@ -1139,7 +1139,7 @@
 }
 
 /* All Right-Side Drawers: floating, inset, translucent */
-.player.ui-codeinexo :is(#speedModal, #qualityModal, #shaderModal, #audioModal, #subtitleModal, #sourceModal, #episodesModal) :is(.track-panel, .player-side-panel),
+.player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #shaderModal, #audioModal, #subtitleModal, #sourceModal, #episodesModal) :is(.track-panel, .player-side-panel),
 .player.ui-codeinexo .player-rail-modal .track-panel,
 .player.ui-codeinexo .player-side-modal .player-side-panel {
   width: var(--cx-panel-width) !important;
@@ -1197,27 +1197,27 @@
 }
 
 /* Compact drawers: size to content, anchored just above the seekbar, scroll when long */
-.player.ui-codeinexo :is(#speedModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal, #chaptersModal) {
+.player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal, #chaptersModal) {
   align-items: flex-end;
 }
 
-.player.ui-codeinexo :is(#speedModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal, #chaptersModal) :is(.track-panel, .player-side-panel) {
+.player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal, #chaptersModal) :is(.track-panel, .player-side-panel) {
   height: auto !important;
   margin-bottom: var(--cx-seekbar-clearance);
   max-height: calc(100% - var(--cx-panel-inset) - var(--cx-seekbar-clearance)) !important;
   transform-origin: right bottom;
 }
 
-.player.ui-codeinexo :is(#speedModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal, #chaptersModal) .track-list {
+.player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal, #chaptersModal) .track-list {
   flex: 0 1 auto;
 }
 
 /* Simple pick-lists get a narrower drawer too */
-.player.ui-codeinexo :is(#speedModal, #qualityModal, #audioModal, #chaptersModal) .track-panel.track-panel {
+.player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #audioModal, #chaptersModal) .track-panel.track-panel {
   width: var(--cx-compact-width) !important;
 }
 
-.player.ui-codeinexo :is(#speedModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal) :is(.audio-panel-extras, .enhancement-detected-card) {
+.player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #shaderModal, #eyeFilterModal, #audioModal) :is(.audio-panel-extras, .enhancement-detected-card) {
   margin-top: var(--cx-section-gap) !important;
 }
 
@@ -1229,7 +1229,7 @@
 }
 
 @media (max-width: 540px) {
-  .player.ui-codeinexo :is(#speedModal, #qualityModal, #shaderModal, #audioModal, #subtitleModal, #sourceModal, #episodesModal) :is(.track-panel, .player-side-panel),
+  .player.ui-codeinexo :is(#speedModal, #aspectModal, #qualityModal, #shaderModal, #audioModal, #subtitleModal, #sourceModal, #episodesModal) :is(.track-panel, .player-side-panel),
   .player.ui-codeinexo .player-rail-modal .track-panel,
   .player.ui-codeinexo .player-side-modal .player-side-panel {
     width: 100vw !important;
@@ -1366,7 +1366,7 @@
 }
 
 .player.ui-codeinexo .player-rail-modal .track-row,
-.player.ui-codeinexo :is(#speedOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row {
+.player.ui-codeinexo :is(#speedOptionList, #aspectOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row {
   padding: 9px 12px;
   border-radius: var(--cx-card-radius);
   min-height: 40px;
@@ -1379,18 +1379,18 @@
 }
 
 .player.ui-codeinexo .player-rail-modal .track-row:hover:not(:disabled),
-.player.ui-codeinexo :is(#speedOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row:hover:not(:disabled) {
+.player.ui-codeinexo :is(#speedOptionList, #aspectOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row:hover:not(:disabled) {
   background: var(--cx-card-hover);
   border-color: transparent;
 }
 
 .player.ui-codeinexo .player-rail-modal .track-row:active:not(:disabled),
-.player.ui-codeinexo :is(#speedOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row:active:not(:disabled) {
+.player.ui-codeinexo :is(#speedOptionList, #aspectOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row:active:not(:disabled) {
   transform: scale(0.985);
 }
 
 .player.ui-codeinexo .player-rail-modal .track-row.selected,
-.player.ui-codeinexo :is(#speedOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row.selected {
+.player.ui-codeinexo :is(#speedOptionList, #aspectOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row.selected {
   background: var(--theme-accent, #3b82f6);
   color: var(--theme-on-accent, #fff);
   border-color: transparent;
@@ -1399,7 +1399,7 @@
 }
 
 .player.ui-codeinexo .player-rail-modal .track-row.selected:hover:not(:disabled),
-.player.ui-codeinexo :is(#speedOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row.selected:hover:not(:disabled) {
+.player.ui-codeinexo :is(#speedOptionList, #aspectOptionList, #qualityOptionList, #shaderOptionList, #audioTrackList, #subtitleTrackList, #addonSubtitleList) .track-row.selected:hover:not(:disabled) {
   background: var(--theme-accent-strong, #2563eb);
   color: var(--theme-on-accent, #fff);
   border-color: transparent;

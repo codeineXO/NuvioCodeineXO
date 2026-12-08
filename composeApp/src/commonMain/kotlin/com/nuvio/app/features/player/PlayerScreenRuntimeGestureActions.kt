@@ -370,18 +370,15 @@ private fun PlayerScreenRuntime.handleDoubleTapSeek(
 }
 
 internal fun PlayerScreenRuntime.cycleResizeMode() {
-    val nextMode = resizeMode.next()
+    selectResizeMode(resizeMode.next())
+}
+
+internal fun PlayerScreenRuntime.selectResizeMode(mode: PlayerResizeMode) {
+    val nextMode = mode.supportedOnCurrentPlatform()
     resizeMode = nextMode
     lastSyncedSettingsResizeMode = nextMode
     PlayerSettingsRepository.setResizeMode(nextMode)
-    showGestureMessage(
-        when (nextMode) {
-            PlayerResizeMode.Fit -> resizeModeFitLabel
-            PlayerResizeMode.Fill -> resizeModeFillLabel
-            PlayerResizeMode.Zoom -> resizeModeZoomLabel
-            PlayerResizeMode.Stretch -> resizeModeStretchLabel
-        },
-    )
+    showGestureMessage(resizeModeLabels[nextMode].orEmpty())
 }
 
 internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
