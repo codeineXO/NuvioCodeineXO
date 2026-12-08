@@ -14,6 +14,9 @@ import com.nuvio.app.core.ui.LocalRemoteNavigation
 internal data class StreamResultsFocusKey(val isTab: Boolean, val id: String?)
 internal data class StreamResultsFocusRequest(val filter: String?)
 
+/** Tab-row key for the refresh chip; never a provider ID. */
+internal const val REFRESH_TAB_ID = "\u0000refresh"
+
 /** Owned by the desktop panel; identities match provider IDs and duplicate-safe lazy keys. */
 internal class StreamResultsNavigation {
     val requesters = mutableStateMapOf<StreamResultsFocusKey, FocusRequester>()
@@ -78,6 +81,16 @@ internal fun Modifier.streamResultsNavigation(
             val horizontal = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
             val toTab = resultFocused && focused?.id == navigation.firstResult && event.key == Key.DirectionUp
             val toResults = focused == StreamResultsFocusKey(true, selectedFilter) && event.key == Key.DirectionDown
+            // Tab-row edges: stop here instead of letting focus search jump to another row.
+            val tabRowEdge = focused != null && focused.isTab && (
+                event.key == Key.DirectionRight && focused.id == tabs.lastOrNull() && focused.id != REFRESH_TAB_ID ||
+                    event.key == Key.DirectionLeft && focused.id == REFRESH_TAB_ID
+                )
+            if (session != null && tabRowEdge) {
+                session.keyboard = true
+                if (event.type == KeyEventType.KeyDown) navigation.pending = null
+                return@onPreviewKeyEvent event.type != KeyEventType.KeyUp
+            }
             if (session == null || !(resultFocused && horizontal || toTab || toResults)) {
                 if (event.type == KeyEventType.KeyDown) navigation.pending = null
                 false

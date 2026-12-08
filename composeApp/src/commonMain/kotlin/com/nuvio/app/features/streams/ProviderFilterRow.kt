@@ -163,6 +163,7 @@ private fun RefreshChip(
         icon = Icons.Rounded.Refresh,
         contentDescription = stringResource(Res.string.streams_refresh),
         iconModifier = Modifier.graphicsLayer { rotationZ = rotation.value },
+        modifier = Modifier.streamResultsFocus(isTab = true, id = REFRESH_TAB_ID),
         isSelected = false,
         onClick = onClick,
     )
