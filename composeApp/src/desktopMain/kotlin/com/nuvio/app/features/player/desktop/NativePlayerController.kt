@@ -3939,6 +3939,8 @@ private fun StringBuilder.appendParentalWarningJson(item: ParentalWarning) {
     appendJsonField("label", item.label)
     append(',')
     appendJsonField("severity", item.severity)
+    append(',')
+    appendJsonField("level", item.level.name.lowercase())
     append('}')
 }
 

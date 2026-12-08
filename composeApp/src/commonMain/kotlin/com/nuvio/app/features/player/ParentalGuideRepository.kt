@@ -20,9 +20,12 @@ data class ParentalGuideResult(
     val frightening: String? = null,
 )
 
+enum class ParentalSeverityLevel { Severe, Moderate, Mild, Unknown }
+
 data class ParentalWarning(
     val label: String,
     val severity: String,
+    val level: ParentalSeverityLevel = ParentalSeverityLevel.Unknown,
 )
 
 internal data class ParentalGuideLabels(
@@ -135,6 +138,12 @@ internal fun buildParentalWarnings(
                     "moderate" -> labels.moderate
                     "mild" -> labels.mild
                     else -> severity
+                },
+                level = when (severity.lowercase()) {
+                    "severe" -> ParentalSeverityLevel.Severe
+                    "moderate" -> ParentalSeverityLevel.Moderate
+                    "mild" -> ParentalSeverityLevel.Mild
+                    else -> ParentalSeverityLevel.Unknown
                 },
             )
         }

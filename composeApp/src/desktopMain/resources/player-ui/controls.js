@@ -1068,6 +1068,7 @@ const normalizedParentalWarnings = () =>
         .map(warning => ({
           label: String(warning && warning.label || "").trim(),
           severity: String(warning && warning.severity || "").trim(),
+          level: String(warning && warning.level || "").trim().toLowerCase(),
         }))
         .filter(warning => warning.label || warning.severity)
         .slice(0, 5)
@@ -1075,6 +1076,13 @@ const normalizedParentalWarnings = () =>
 
 const parentalWarningKey = warnings =>
   warnings.map(warning => `${warning.label}\u0000${warning.severity}`).join("\u0001");
+
+const PARENTAL_SEVERITY_COLORS = {
+  severe: "#FF6B5E",
+  moderate: "#FACC15",
+  mild: "#4ADE80",
+  unknown: "rgba(255, 255, 255, 0.5)",
+};
 
 const hideParentalGuide = () => {
   root.classList.remove("parental-visible", "parental-line-visible");
@@ -1086,12 +1094,19 @@ const hideParentalGuide = () => {
 
 const renderParentalGuideRows = warnings => {
   parentalGuideList.innerHTML = "";
-  const rowHeight = 21.6;
-  const rowGap = 2.4;
+  const rowHeight = 27;
+  const rowGap = 3;
   const totalHeight = warnings.length > 0
     ? (rowHeight * warnings.length) + (rowGap * (warnings.length - 1))
     : 0;
   parentalGuideLine.style.height = `${totalHeight}px`;
+  parentalGuideLine.innerHTML = "";
+  warnings.forEach(warning => {
+    const segment = document.createElement("div");
+    segment.className = "parental-guide-segment";
+    segment.style.background = PARENTAL_SEVERITY_COLORS[warning.level] || PARENTAL_SEVERITY_COLORS.unknown;
+    parentalGuideLine.appendChild(segment);
+  });
 
   warnings.forEach(warning => {
     const row = document.createElement("div");

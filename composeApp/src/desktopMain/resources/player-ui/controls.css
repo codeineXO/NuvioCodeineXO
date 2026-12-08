@@ -700,10 +700,11 @@ button:disabled {
 }
 
 .parental-guide-line {
-  width: 3.6px;
+  width: 5px;
   height: 0;
-  border-radius: 1.2px;
-  background: var(--theme-accent-gradient-vertical, var(--theme-accent));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   transform: scaleY(0);
   transform-origin: top;
   transition: transform 400ms var(--ease-out);
@@ -713,15 +714,21 @@ button:disabled {
   transform: scaleY(1);
 }
 
+.parental-guide-segment {
+  height: 27px;
+  flex: none;
+  border-radius: 2px;
+}
+
 .parental-guide-list {
   display: flex;
   flex-direction: column;
-  gap: 2.4px;
-  padding-left: 12px;
+  gap: 3px;
+  padding-left: 15px;
 }
 
 .parental-guide-row {
-  height: 21.6px;
+  height: 27px;
   display: flex;
   align-items: center;
   opacity: 0;
@@ -740,8 +747,8 @@ button:disabled {
 .parental-guide-label,
 .parental-guide-separator,
 .parental-guide-severity {
-  font-size: 13.2px;
-  line-height: 21.6px;
+  font-size: 16.5px;
+  line-height: 27px;
 }
 
 .parental-guide-label {

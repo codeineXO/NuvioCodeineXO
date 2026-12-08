@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,12 +30,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nuvio.app.core.ui.themePalette
-import com.nuvio.app.core.ui.accentBrush
 import kotlinx.coroutines.delay
 
-private val ParentalGuideRowHeight = 21.6.dp
-private val ParentalGuideRowGap = 2.4.dp
+private val ParentalGuideRowHeight = 27.dp
+private val ParentalGuideRowGap = 3.dp
+
+private fun ParentalSeverityLevel.barColor(): Color = when (this) {
+    ParentalSeverityLevel.Severe -> Color(0xFFFF6B5E)
+    ParentalSeverityLevel.Moderate -> Color(0xFFFACC15)
+    ParentalSeverityLevel.Mild -> Color(0xFF4ADE80)
+    ParentalSeverityLevel.Unknown -> Color.White.copy(alpha = 0.5f)
+}
 
 @Composable
 internal fun ParentalGuideOverlay(
@@ -51,7 +55,6 @@ internal fun ParentalGuideOverlay(
     val count = warnings.size
     val totalLineHeight = (ParentalGuideRowHeight.value * count) +
         (ParentalGuideRowGap.value * (count - 1))
-    val guideAccentBrush = MaterialTheme.themePalette.accentBrush()
 
     val containerAlpha = remember { Animatable(0f) }
     val lineHeightFraction = remember { Animatable(0f) }
@@ -104,16 +107,24 @@ internal fun ParentalGuideOverlay(
             .padding(contentPadding),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier
-                .width(3.6.dp)
-                .height((totalLineHeight * lineHeightFraction.value).dp)
-                .clip(RoundedCornerShape(1.2.dp))
-                .background(guideAccentBrush),
-        )
+        val revealedHeight = totalLineHeight * lineHeightFraction.value
+        Column(verticalArrangement = Arrangement.spacedBy(ParentalGuideRowGap)) {
+            warnings.forEachIndexed { index, warning ->
+                val segmentTop = index * (ParentalGuideRowHeight.value + ParentalGuideRowGap.value)
+                val segmentHeight = (revealedHeight - segmentTop)
+                    .coerceIn(0f, ParentalGuideRowHeight.value)
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .height(segmentHeight.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(warning.level.barColor()),
+                )
+            }
+        }
 
         Column(
-            modifier = Modifier.padding(start = 12.dp),
+            modifier = Modifier.padding(start = 15.dp),
             verticalArrangement = Arrangement.spacedBy(ParentalGuideRowGap),
         ) {
             warnings.forEachIndexed { index, warning ->
@@ -125,18 +136,18 @@ internal fun ParentalGuideOverlay(
                 ) {
                     Text(
                         text = warning.label,
-                        fontSize = 13.2.sp,
+                        fontSize = 16.5.sp,
                         color = frostedGlassSecondaryContentColor(Color.White.copy(alpha = 0.85f)),
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = " · ",
-                        fontSize = 13.2.sp,
+                        fontSize = 16.5.sp,
                         color = Color.White.copy(alpha = 0.4f),
                     )
                     Text(
                         text = warning.severity,
-                        fontSize = 13.2.sp,
+                        fontSize = 16.5.sp,
                         color = frostedGlassSecondaryContentColor(Color.White.copy(alpha = 0.5f)),
                     )
                 }
