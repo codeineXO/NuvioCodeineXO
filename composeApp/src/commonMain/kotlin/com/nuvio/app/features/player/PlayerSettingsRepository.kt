@@ -152,6 +152,7 @@ data class PlayerSettingsUiState(
     val eyeFilterOpacity: Float = 0.35f,
     val grainFilterEnabled: Boolean = false,
     val playerUiScale: Int = 100,
+    val playerAutoHideMode: PlayerAutoHideMode = PlayerAutoHideMode.Default,
     val nvidiaRtxHdrEnabled: Boolean = false,
     /** Highest HLS variant height played at startup; 0 plays the best variant. */
     val hlsMaxResolution: Int = 0,
@@ -311,6 +312,7 @@ object PlayerSettingsRepository {
     private var eyeFilterOpacity = 0.35f
     private var grainFilterEnabled = false
     private var playerUiScale = 100
+    private var playerAutoHideMode = PlayerAutoHideMode.Default
     private var nvidiaRtxHdrEnabled = false
     private var hlsMaxResolution = 0
     private var parallelConnectionsEnabled = false
@@ -446,6 +448,7 @@ object PlayerSettingsRepository {
         eyeFilterOpacity = 0.35f
         grainFilterEnabled = false
         playerUiScale = 100
+        playerAutoHideMode = PlayerAutoHideMode.Default
         nvidiaRtxHdrEnabled = false
         hlsMaxResolution = 0
         parallelConnectionsEnabled = false
@@ -684,6 +687,7 @@ object PlayerSettingsRepository {
         eyeFilterOpacity = PlayerSettingsStorage.loadEyeFilterOpacity()?.coerceIn(0.10f, 0.80f) ?: 0.35f
         grainFilterEnabled = PlayerSettingsStorage.loadGrainFilterEnabled() ?: false
         playerUiScale = PlayerSettingsStorage.loadPlayerUiScale()?.coerceIn(50, 150) ?: 100
+        playerAutoHideMode = PlayerAutoHideMode.fromStorageKey(PlayerSettingsStorage.loadPlayerAutoHideMode())
         nvidiaRtxHdrEnabled = PlayerSettingsStorage.loadNvidiaRtxHdrEnabled() ?: false
         hlsMaxResolution = PlayerSettingsStorage.loadHlsMaxResolution()?.takeIf { it in HlsMaxResolutionOptions } ?: 0
         parallelConnectionsEnabled = PlayerSettingsStorage.loadParallelConnectionsEnabled() ?: false
@@ -1632,6 +1636,14 @@ object PlayerSettingsRepository {
         setPlayerUiScale(playerUiScale + delta)
     }
 
+    fun setPlayerAutoHideMode(mode: PlayerAutoHideMode) {
+        ensureLoaded()
+        if (playerAutoHideMode == mode) return
+        playerAutoHideMode = mode
+        publish()
+        PlayerSettingsStorage.savePlayerAutoHideMode(mode.storageKey)
+    }
+
     fun setNvidiaRtxHdrEnabled(enabled: Boolean) {
         ensureLoaded()
         if (nvidiaRtxHdrEnabled == enabled) return
@@ -1979,6 +1991,7 @@ object PlayerSettingsRepository {
             eyeFilterOpacity = eyeFilterOpacity,
             grainFilterEnabled = grainFilterEnabled,
             playerUiScale = playerUiScale,
+            playerAutoHideMode = playerAutoHideMode,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
             hlsMaxResolution = hlsMaxResolution,
             parallelConnectionsEnabled = parallelConnectionsEnabled,

@@ -9,6 +9,7 @@ import com.nuvio.app.features.player.AnimeUpscalerMode
 import com.nuvio.app.features.player.AnimeUpscalerOption
 import com.nuvio.app.features.player.MediaContentType
 import com.nuvio.app.features.player.NightMode
+import com.nuvio.app.features.player.PlayerAutoHideMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SvpMotionOption
 import com.nuvio.app.features.player.PlaybackBufferPreset
@@ -3143,6 +3144,11 @@ internal fun PlayerControlsState.toControlsJson(
         appendJsonField("grainFilterEnabled", PlayerSettingsRepository.uiState.value.grainFilterEnabled)
         append(',')
         appendJsonField("playerUiScale", PlayerSettingsRepository.uiState.value.playerUiScale)
+        append(',')
+        val autoHideMode = PlayerSettingsRepository.uiState.value.playerAutoHideMode
+        appendJsonField("chromeAutoHideMs", autoHideMode.delayMs)
+        append(',')
+        appendJsonField("chromeAutoHideEdgesOnly", autoHideMode == PlayerAutoHideMode.EDGES_ONLY)
         append(',')
         appendJsonPixels("edgeButtonSize", PlayerEdgeButtonGeometryStore.current.size)
         append(',')

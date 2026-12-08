@@ -56,6 +56,7 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
         )
         CodeineXOSection.PlayerInterface -> listOf(
             row("xo-player-ui", Res.string.settings_playback_player_ui),
+            row("xo-player-auto-hide", Res.string.settings_playback_player_auto_hide, Res.string.settings_playback_player_auto_hide_description, isVisible = desktopOnly),
             row("xo-player-ui-scale", Res.string.settings_playback_player_ui_scale, isVisible = desktopOnly),
             row("xo-show-clock", Res.string.settings_playback_show_clock_in_player),
             row("xo-p2p-show-stats", Res.string.settings_p2p_show_stats_title, isVisible = { P2pSettingsRepository.isVisible }),

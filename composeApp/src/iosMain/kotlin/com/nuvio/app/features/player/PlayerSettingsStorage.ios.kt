@@ -1533,6 +1533,10 @@ actual object PlayerSettingsStorage {
 
     actual fun savePlayerUiScale(scale: Int) {}
 
+    actual fun loadPlayerAutoHideMode(): String? = null
+
+    actual fun savePlayerAutoHideMode(mode: String) {}
+
     // HLS quality capping is a Windows desktop feature.
     actual fun loadHlsMaxResolution(): Int? = null
     actual fun saveHlsMaxResolution(height: Int) = Unit

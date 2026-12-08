@@ -8,7 +8,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.PlayerAutoHideMode
 import com.nuvio.app.features.player.PlayerUiMode
 import com.nuvio.app.features.settings.IosEnumSelectionDialog
 import com.nuvio.app.features.settings.SettingsDropdownRow
@@ -43,6 +45,22 @@ internal fun PlayerInterfaceSection(isTablet: Boolean) {
                 onClick = { showPlayerUiDialog = true },
             )
             if (isDesktop) {
+                SettingsGroupDivider(isTablet = isTablet)
+                val autoHideOptions = PlayerAutoHideMode.entries.map { mode ->
+                    NuvioDropdownOption(mode.storageKey, playerAutoHideLabel(mode))
+                }
+                val selectedAutoHide = playerSettings.playerAutoHideMode
+                SettingsDropdownRow(
+                    title = stringResource(Res.string.settings_playback_player_auto_hide),
+                    description = stringResource(Res.string.settings_playback_player_auto_hide_description),
+                    selectedKey = selectedAutoHide.storageKey,
+                    selectedLabel = playerAutoHideLabel(selectedAutoHide),
+                    options = autoHideOptions,
+                    isTablet = isTablet,
+                    onSelected = { option ->
+                        PlayerSettingsRepository.setPlayerAutoHideMode(PlayerAutoHideMode.fromStorageKey(option.key))
+                    },
+                )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsDropdownRow(
                     title = stringResource(Res.string.settings_playback_player_ui_scale),
@@ -98,6 +116,17 @@ internal fun PlayerInterfaceSection(isTablet: Boolean) {
         )
     }
 }
+
+@Composable
+private fun playerAutoHideLabel(mode: PlayerAutoHideMode): String =
+    if (mode == PlayerAutoHideMode.EDGES_ONLY) {
+        stringResource(Res.string.settings_playback_player_auto_hide_edges)
+    } else if (mode.delayMs == 1000) {
+        stringResource(Res.string.settings_playback_player_auto_hide_one_second)
+    } else {
+        val seconds = (mode.delayMs / 1000.0).toString().removeSuffix(".0")
+        stringResource(Res.string.settings_playback_player_auto_hide_seconds, seconds)
+    }
 
 private val EyeFilterOpacityOptions = listOf(0.10f, 0.20f, 0.30f, 0.35f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f)
 private const val DefaultEyeFilterOpacity = 0.35f

@@ -822,6 +822,11 @@
     <string name="settings_appearance_app_scale_description">Scale the desktop user interface</string>
     <string name="settings_playback_player_ui_scale">Player UI Scale</string>
     <string name="settings_playback_player_ui_scale_description">Scale player controls and overlays</string>
+    <string name="settings_playback_player_auto_hide">Auto-Hide Player UI</string>
+    <string name="settings_playback_player_auto_hide_description">When player controls hide after the cursor stops moving</string>
+    <string name="settings_playback_player_auto_hide_edges">Screen edges only</string>
+    <string name="settings_playback_player_auto_hide_seconds">%1$s seconds</string>
+    <string name="settings_playback_player_auto_hide_one_second">1 second</string>
     <string name="settings_scale_percentage_format">%1$d%%</string>
     <string name="settings_appearance_section_home">HOME</string>
     <string name="settings_appearance_section_theme">THEME</string>

@@ -7,6 +7,7 @@ import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.features.player.AnimeUpscalerMode
 import com.nuvio.app.features.player.AnimeUpscalerOption
+import com.nuvio.app.features.player.PlayerAutoHideMode
 import com.nuvio.app.features.player.PlaybackBufferPreset
 import com.nuvio.app.features.player.SeekPreviewSource
 import com.nuvio.app.features.player.PlayerSettingsUiState
@@ -107,6 +108,7 @@ internal fun playerSettingsSyncState(state: PlayerSettingsUiState, desktop: Bool
         eyeFilterColor = "#000000",
         eyeFilterOpacity = 0.35f,
         grainFilterEnabled = false,
+        playerAutoHideMode = PlayerAutoHideMode.Default,
         subtitleStyle = state.subtitleStyle.copy(
             fontName = SubtitleStyleState.DEFAULT.fontName,
             outlineEffect = SubtitleStyleState.DEFAULT.outlineEffect,

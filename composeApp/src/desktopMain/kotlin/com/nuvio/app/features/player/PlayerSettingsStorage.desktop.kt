@@ -41,6 +41,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     private const val eyeFilterOpacityKey = "eye_filter_opacity"
     private const val grainFilterEnabledKey = "grain_filter_enabled"
     private const val playerUiScaleKey = "player_ui_scale"
+    // Per-machine: deliberately not in syncKeys.
+    private const val playerAutoHideModeKey = "player_auto_hide_mode"
     private const val autoSkipMovieCreditsKey = "auto_skip_movie_credits"
     private const val preloadNextEpisodeSourcesKey = "preload_next_episode_sources"
     private const val stillWatchingEnabledKey = "still_watching_enabled"
@@ -460,6 +462,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     actual fun saveGrainFilterEnabled(enabled: Boolean) = saveBoolean(grainFilterEnabledKey, enabled)
     actual fun loadPlayerUiScale(): Int? = loadInt(playerUiScaleKey)
     actual fun savePlayerUiScale(scale: Int) = saveInt(playerUiScaleKey, scale)
+    actual fun loadPlayerAutoHideMode(): String? = loadString(playerAutoHideModeKey)
+    actual fun savePlayerAutoHideMode(mode: String) = saveString(playerAutoHideModeKey, mode)
 
     private fun scoped(key: String): String = ProfileScopedKey.of(key)
     private fun loadString(key: String): String? = store.getString(scoped(key))

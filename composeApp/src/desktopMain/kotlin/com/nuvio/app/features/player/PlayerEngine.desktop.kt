@@ -192,6 +192,7 @@ private fun NativePlayerSurface(
     val animeUpscalerMode = playerSettings.animeUpscalerMode
     val svpMotionOption = playerSettings.svpMotionOption
     val playerUiScale = playerSettings.playerUiScale
+    val playerAutoHideMode = playerSettings.playerAutoHideMode
     val nvidiaRtxHdrEnabled = playerSettings.nvidiaRtxHdrEnabled
 
     SideEffect {
@@ -325,7 +326,7 @@ private fun NativePlayerSurface(
         )
     }
 
-    LaunchedEffect(controller, playerControlsState, playerUiScale) {
+    LaunchedEffect(controller, playerControlsState, playerUiScale, playerAutoHideMode) {
         controller.updateControls(playerControlsState)
         DesktopPlayerPictureInPicture.setWindowTitle(playerControlsState.pipWindowTitle)
     }

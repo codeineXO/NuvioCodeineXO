@@ -381,6 +381,8 @@ let state = {
   eyeFilterOpacity: 0.35,
   grainFilterEnabled: false,
   playerUiScale: 100,
+  chromeAutoHideMs: 2000,
+  chromeAutoHideEdgesOnly: false,
   showPlaybackTimeOverlay: false,
   showTorrentStatsOverlay: true,
   torrentStatsText: "",
@@ -813,7 +815,20 @@ const setPipLocked = locked => {
 const prefersReducedMotion = window.matchMedia &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const modalTransitionMs = prefersReducedMotion ? 1 : 240;
-const chromeAutoHideDelayMs = 3500;
+// PiP and the mini player use a fixed 2s delay (and hide on pointer leave); the user setting covers the full player only.
+const chromeAutoHidePipDelayMs = 2000;
+const chromeAutoHideDefaultDelayMs = 2000;
+const chromeEdgeLeaveGraceMs = 500;
+const chromeEdgeFallbackFraction = 0.12;
+const chromeAutoHideDelayMs = () => {
+  if (state.isInPip) return chromeAutoHidePipDelayMs;
+  const delay = Number(state.chromeAutoHideMs);
+  return delay >= 500 && delay <= 10000 ? delay : chromeAutoHideDefaultDelayMs;
+};
+const isEdgeOnlyAutoHide = () => Boolean(state.chromeAutoHideEdgesOnly && !state.isInPip);
+let isChromeEdgeHovered = false;
+let chromeEdgeLeaveTimer = 0;
+const isChromeEdgeHoverActive = () => isChromeEdgeHovered && isEdgeOnlyAutoHide();
 const chromeActivityThrottleMs = 300;
 const hiddenCursorHideDelayMs = 3000;
 const cursorActivityThrottleMs = 100;
@@ -5095,6 +5110,7 @@ const canAutoHideChrome = showOpening => Boolean(
   !activeModal &&
   !isScrubbing &&
   !isInteractingWithChrome() &&
+  !isChromeEdgeHoverActive() &&
   !playbackErrorText() &&
   !showOpening,
 );
@@ -5112,6 +5128,7 @@ const currentChromeAutoHideKey = showOpening => {
     isScrubbing ? "scrubbing" : "idle",
     isInteractingWithChrome() ? "interacting" : "idle-controls",
     showOpening ? "opening" : "ready",
+    chromeAutoHideDelayMs(),
   ].join(":");
 };
 
@@ -5141,7 +5158,8 @@ const syncHiddenCursor = () => {
   root.classList.toggle("cursor-hidden", !hiddenCursorTemporarilyVisible);
 };
 
-const noteCursorActivity = () => {
+// revealChrome=false keeps the cursor wake-up local: Kotlin's cursorActivity always shows the chrome.
+const noteCursorActivity = (revealChrome = true) => {
   if (!shouldHideCursorForIdleChrome()) {
     syncHiddenCursor();
     return;
@@ -5157,7 +5175,7 @@ const noteCursorActivity = () => {
     syncHiddenCursor();
   }, hiddenCursorHideDelayMs);
 
-  if (now - cursorActivityLastSentAt >= cursorActivityThrottleMs) {
+  if (revealChrome && now - cursorActivityLastSentAt >= cursorActivityThrottleMs) {
     cursorActivityLastSentAt = now;
     send("cursorActivity", 0);
   }
@@ -5185,7 +5203,7 @@ const syncChromeAutoHideTimer = showOpening => {
     if (currentChromeAutoHideKey(isOpeningOverlayActive()) !== key) return;
     chromeAutoHideKey = "";
     hideChromeFromAutoTimer();
-  }, chromeAutoHideDelayMs);
+  }, chromeAutoHideDelayMs());
 };
 
 const noteChromeActivity = (force = false) => {
@@ -5205,6 +5223,51 @@ const updateChromePointerInside = inside => {
   if (isChromePointerInside === inside) return;
   isChromePointerInside = inside;
   noteChromeActivity(true);
+};
+
+// Edge zones match the bars. Hidden chrome only drops to opacity 0, so the bars keep their layout.
+const isPointerInChromeEdge = clientY => {
+  const height = window.innerHeight || 0;
+  if (!(height > 0) || typeof clientY !== "number") return false;
+  const fallback = height * chromeEdgeFallbackFraction;
+  const header = document.querySelector(".content > .header");
+  const bottomBar = document.querySelector(".content > .progress");
+  const headerRect = header ? header.getBoundingClientRect() : null;
+  const bottomRect = bottomBar ? bottomBar.getBoundingClientRect() : null;
+  const topEdge = headerRect && headerRect.height > 0 ? headerRect.bottom : fallback;
+  const bottomEdge = bottomRect && bottomRect.height > 0 ? bottomRect.top : height - fallback;
+  return clientY <= topEdge || clientY >= bottomEdge;
+};
+
+const clearChromeEdgeLeaveTimer = () => {
+  window.clearTimeout(chromeEdgeLeaveTimer);
+  chromeEdgeLeaveTimer = 0;
+};
+
+const syncChromeEdgeHover = atEdge => {
+  if (atEdge) {
+    clearChromeEdgeLeaveTimer();
+    if (!isChromeEdgeHovered) {
+      isChromeEdgeHovered = true;
+      clearChromeAutoHideTimer();
+    }
+    if (!state.controlsVisible) {
+      state = { ...state, controlsVisible: true };
+      renderChrome();
+      noteChromeActivity(true);
+    }
+    return;
+  }
+  if (!isChromeEdgeHovered) return;
+  isChromeEdgeHovered = false;
+  clearChromeEdgeLeaveTimer();
+  // Regular timer stays armed as a fallback when the grace hide is blocked (menu open, scrubbing).
+  syncChromeAutoHideTimer(isOpeningOverlayActive());
+  chromeEdgeLeaveTimer = window.setTimeout(() => {
+    chromeEdgeLeaveTimer = 0;
+    if (isChromeEdgeHovered || !isEdgeOnlyAutoHide()) return;
+    hideChromeFromAutoTimer();
+  }, chromeEdgeLeaveGraceMs);
 };
 
 const finishChromePointerInteraction = event => {
@@ -6135,9 +6198,21 @@ document.addEventListener("contextmenu", event => {
 
 document.addEventListener("pointermove", event => {
   updatePointerCoordinates(event);
-  noteCursorActivity();
+  const edgeOnly = isEdgeOnlyAutoHide();
+  const atEdge = edgeOnly && isPointerInChromeEdge(event.clientY);
+  noteCursorActivity(!edgeOnly || atEdge);
   const inside = isChromeInteractionTarget(event.target);
   updateChromePointerInside(inside);
+  if (edgeOnly) {
+    syncChromeEdgeHover(atEdge);
+    if (inside && state.controlsVisible) noteChromeActivity();
+    return;
+  }
+  if (isChromeEdgeHovered) {
+    // Mode left edges-only (setting change or PiP) while hovering an edge.
+    isChromeEdgeHovered = false;
+    clearChromeEdgeLeaveTimer();
+  }
   if (!state.controlsVisible) {
     state = { ...state, controlsVisible: true };
     renderChrome();
@@ -6152,6 +6227,7 @@ document.addEventListener("pointercancel", finishChromePointerInteraction, true)
 document.addEventListener("dragend", clearPressedButton, true);
 document.documentElement.addEventListener("pointerleave", () => {
   updateChromePointerInside(false);
+  syncChromeEdgeHover(false);
   if (!state.isInPip) return;
   isPipPointerOutside = true;
   clearChromeAutoHideTimer();
