@@ -1,5 +1,9 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.LocalSurfaceStyle
 import com.nuvio.app.core.ui.DarkGlassSurfaceColor
@@ -562,14 +566,19 @@ private fun InfoPanelLogo(
     contentDescription: String,
     onError: () -> Unit,
 ) {
+    var logoAspect by rememberLogoAspectRatio(logoUrl)
     AsyncImage(
         model = logoUrl,
         contentDescription = contentDescription,
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .height(120.dp),
+        modifier = Modifier.balancedLogoSize(
+            logoAspect,
+            maxWidth = 560.dp,
+            maxHeight = 120.dp,
+            verticalAlignment = Alignment.Bottom,
+        ),
         alignment = Alignment.CenterStart,
         contentScale = ContentScale.Fit,
+        onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
         onError = { onError() },
     )
 }

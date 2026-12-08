@@ -1,4 +1,8 @@
 package com.nuvio.app.features.home.components
+
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.navigationMotionDuration
 
@@ -466,13 +470,20 @@ private fun HomePosterPreviewCard(
                 // Keep a clear artwork area even when wrapping ratings increase the card height.
                 Spacer(Modifier.height(previewWidth * 0.25f))
                 if (logoUrl != null) {
+                    var logoAspect by rememberLogoAspectRatio(logoUrl)
                     NuvioAsyncImage(
                         model = logoUrl,
                         contentDescription = stringResource(Res.string.poster_logo_content_description, item.name),
-                        modifier = Modifier.width(220.dp).height(56.dp),
+                        modifier = Modifier.balancedLogoSize(
+                            logoAspect,
+                            maxWidth = 220.dp,
+                            maxHeight = 56.dp,
+                            verticalAlignment = Alignment.Bottom,
+                        ),
                         alignment = Alignment.CenterStart,
                         contentScale = ContentScale.Fit,
                         clipToBounds = false,
+                        onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                         onError = { logoLoadError = true },
                     )
                 } else {

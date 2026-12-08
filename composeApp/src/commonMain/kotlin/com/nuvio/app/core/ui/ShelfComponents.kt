@@ -620,14 +620,19 @@ fun NuvioPosterCard(
                         .padding(horizontal = NuvioTokens.Space.s10, vertical = NuvioTokens.Space.s10),
                 ) {
                     if (!bottomLeftLogoUrl.isNullOrBlank()) {
+                        var logoAspect by rememberLogoAspectRatio(bottomLeftLogoUrl)
                         NuvioAsyncImage(
                             model = bottomLeftLogoUrl,
                             contentDescription = stringResource(Res.string.poster_logo_content_description, title),
-                            modifier = Modifier
-                                .width(catalogLogoOverlaySize.width)
-                                .height(catalogLogoOverlaySize.height),
+                            modifier = Modifier.balancedLogoSize(
+                                logoAspect,
+                                maxWidth = catalogLogoOverlaySize.width,
+                                maxHeight = catalogLogoOverlaySize.height,
+                                verticalAlignment = Alignment.Bottom,
+                            ),
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.CenterStart,
+                            onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                         )
                     } else {
                         Text(

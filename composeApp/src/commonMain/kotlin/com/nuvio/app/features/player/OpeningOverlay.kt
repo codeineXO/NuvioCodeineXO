@@ -1,5 +1,9 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import androidx.compose.foundation.Image
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.collectMappedAsState
@@ -228,10 +232,10 @@ private fun OpeningOverlayContent(
             content = {
                 Box(contentAlignment = Alignment.Center) {
                     if (logoUrl != null && !logoLoadError) {
+                        var logoAspect by rememberLogoAspectRatio(logoUrl)
+                        // Sized to the logo itself, so the reveal clip tracks the logo's own width.
                         Box(
-                            modifier = Modifier
-                                .width(logoWidth)
-                                .height(logoHeight),
+                            modifier = Modifier.balancedLogoSize(logoAspect, maxWidth = logoWidth, maxHeight = logoHeight),
                         ) {
                             AsyncImage(
                                 model = logoUrl,
@@ -242,6 +246,7 @@ private fun OpeningOverlayContent(
                                         alpha = if (progressActive) 0.25f else contentAlpha
                                     },
                                 contentScale = ContentScale.Fit,
+                                onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                                 onError = { logoLoadError = true },
                             )
                             if (progressActive) {

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.party
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import com.nuvio.app.isDesktop
 
 import androidx.compose.animation.AnimatedContent
@@ -534,15 +538,15 @@ private fun MediaTitle(media: PartyMedia, centered: Boolean) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (logo != null) {
+            var logoAspect by rememberLogoAspectRatio(logo)
             AsyncImage(
                 model = logo,
                 contentDescription = media.title,
                 contentScale = ContentScale.Fit,
                 alignment = if (centered) Alignment.Center else Alignment.CenterStart,
+                onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                 onError = { logoFailed = true },
-                modifier = Modifier
-                    .fillMaxWidth(0.7f)
-                    .height(80.dp),
+                modifier = Modifier.balancedLogoSize(logoAspect, maxHeight = 80.dp, widthFraction = 0.7f),
             )
         } else if (media.title.isNotBlank()) {
             Text(

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.AppPopup
 
@@ -896,13 +900,13 @@ private fun MovieHeroBlock(
         contentAlignment = Alignment.Center,
     ) {
         if (logoUrl != null && !logoLoadError) {
+            var logoAspect by rememberLogoAspectRatio(logoUrl)
             AsyncImage(
                 model = logoUrl,
                 contentDescription = title,
-                modifier = Modifier
-                    .height(80.dp)
-                    .fillMaxWidth(0.85f),
+                modifier = Modifier.balancedLogoSize(logoAspect, maxHeight = 80.dp, widthFraction = 0.85f),
                 contentScale = ContentScale.Fit,
+                onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                 onError = { logoLoadError = true },
             )
         } else {

@@ -1,5 +1,8 @@
 package com.nuvio.app.features.home.components
 import com.nuvio.app.core.ui.TrailerVolumeControl
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
 import com.nuvio.app.core.ui.TrailerVolumeGesture
 import com.nuvio.app.core.ui.rememberTitleLogosEnabled
 import com.nuvio.app.core.ui.titleLogoOrNull
@@ -1153,6 +1156,7 @@ private fun HeroContentBlock(
         mutableStateOf(false)
     }
     val logoUrl = titleLogoOrNull(item.logo?.takeIf { it.isNotBlank() })
+    var logoAspect by rememberLogoAspectRatio(logoUrl)
 
     Column(
         modifier = Modifier
@@ -1165,13 +1169,13 @@ private fun HeroContentBlock(
                 model = logoUrl,
                 contentDescription = item.name,
                 modifier = Modifier
-                    .fillMaxWidth(layout.logoWidthFraction)
-                    .aspectRatio(2.6f)
+                    .balancedLogoSize(logoAspect, widthFraction = layout.logoWidthFraction, slotAspectRatio = 2.6f)
                     .remoteNavigationTarget().clickable(enabled = onItemClick != null) {
                         onItemClick?.invoke(item)
                     },
                 alignment = if (layout.isTablet) Alignment.CenterStart else Alignment.Center,
                 contentScale = ContentScale.Fit,
+                onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                 onError = { logoLoadError = true },
             )
         } else {
@@ -1225,6 +1229,7 @@ private fun DesktopHeroContentBlock(
         mutableStateOf(false)
     }
     val logoUrl = titleLogoOrNull(item.logo?.takeIf { it.isNotBlank() })
+    var logoAspect by rememberLogoAspectRatio(logoUrl)
 
     Column(
         modifier = Modifier
@@ -1265,7 +1270,12 @@ private fun DesktopHeroContentBlock(
                                 Image(
                                     painter = painter,
                                     contentDescription = item.name,
-                                    modifier = Modifier.fillMaxWidth(desktopHeroLogoWidthFraction(layout)).fillMaxHeight()
+                                    modifier = Modifier
+                                        .balancedLogoSize(
+                                            painter.logoAspectRatioOrNull(),
+                                            widthFraction = desktopHeroLogoWidthFraction(layout),
+                                            verticalAlignment = Alignment.Bottom,
+                                        )
                                         .then(persistentDetailsClickModifier),
                                     alignment = Alignment.BottomStart,
                                     contentScale = ContentScale.Fit,
@@ -1277,12 +1287,14 @@ private fun DesktopHeroContentBlock(
                     AsyncImage(
                         model = logoUrl,
                         contentDescription = item.name,
-                        modifier = Modifier
-                            .fillMaxWidth(desktopHeroLogoWidthFraction(layout))
-                            .fillMaxHeight(),
+                        modifier = Modifier.balancedLogoSize(
+                            logoAspect,
+                            widthFraction = desktopHeroLogoWidthFraction(layout),
+                        ),
                         alignment = Alignment.CenterStart,
                         contentScale = ContentScale.Fit,
                         clipToBounds = false,
+                        onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                         onError = { logoLoadError = true },
                     )
                 }

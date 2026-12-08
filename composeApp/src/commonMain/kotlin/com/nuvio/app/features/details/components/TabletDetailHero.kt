@@ -1,5 +1,9 @@
 package com.nuvio.app.features.details.components
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.remoteNavigationTarget
 import com.nuvio.app.core.ui.navigationGlassSource
@@ -318,14 +322,19 @@ fun TabletDetailHero(
                 ),
         ) {
             if (logoUrl != null && !logoLoadError) {
+                var logoAspect by rememberLogoAspectRatio(logoUrl)
                 AsyncImage(
                     model = logoUrl,
                     contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .height(120.dp),
+                    modifier = Modifier.balancedLogoSize(
+                        logoAspect,
+                        maxWidth = 560.dp,
+                        maxHeight = 120.dp,
+                        verticalAlignment = Alignment.Bottom,
+                    ),
                     alignment = Alignment.CenterStart,
                     contentScale = ContentScale.Fit,
+                    onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                     onError = { logoLoadError = true },
                 )
             } else {

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.details.components
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -165,12 +169,19 @@ internal fun EnhancedCinemaOverlay(
         ) {
             Box(modifier = Modifier.weight(1f)) {
                 if (logoUrl != null && !logoFailed) {
+                    var logoAspect by rememberLogoAspectRatio(logoUrl)
                     AsyncImage(
                         model = logoUrl,
                         contentDescription = title,
-                        modifier = Modifier.widthIn(max = 440.dp).height(96.dp),
+                        modifier = Modifier.balancedLogoSize(
+                            logoAspect,
+                            maxWidth = 440.dp,
+                            maxHeight = 96.dp,
+                            verticalAlignment = Alignment.Bottom,
+                        ),
                         alignment = Alignment.BottomStart,
                         contentScale = ContentScale.Fit,
+                        onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                         onError = { logoFailed = true },
                     )
                 } else {

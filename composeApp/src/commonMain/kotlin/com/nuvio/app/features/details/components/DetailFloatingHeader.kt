@@ -1,5 +1,9 @@
 package com.nuvio.app.features.details.components
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import com.nuvio.app.core.ui.titleLogoOrNull
 import com.nuvio.app.core.ui.LocalDesktopSidebarContentInset
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
@@ -143,13 +147,12 @@ fun DetailFloatingHeader(
                 ) {
                     val titleLogo = titleLogoOrNull(meta.logo)
                     if (!titleLogo.isNullOrBlank() && !logoLoadError) {
+                        var logoAspect by rememberLogoAspectRatio(titleLogo)
                         AsyncImage(
                             model = titleLogo,
                             contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                            modifier = Modifier
-                                .width(logoWidth)
-                                .widthIn(max = 240.dp)
-                                .height(42.dp),
+                            modifier = Modifier.balancedLogoSize(logoAspect, maxWidth = logoWidth, maxHeight = 42.dp),
+                            onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                             onError = { logoLoadError = true },
                         )
                     } else {

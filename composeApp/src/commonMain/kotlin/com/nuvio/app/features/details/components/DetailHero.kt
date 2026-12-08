@@ -1,5 +1,9 @@
 package com.nuvio.app.features.details.components
 
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.rememberLogoAspectRatio
+
 import androidx.compose.foundation.Image
 
 import com.nuvio.app.core.ui.titleLogoOrNull
@@ -270,24 +274,29 @@ fun DetailHero(
                         .padding(bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val logoModifier = Modifier
-                        .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
-                        .widthIn(max = contentMaxWidth)
-                        .height(if (isTablet) 72.dp else 80.dp)
+                    fun logoModifier(aspect: Float?) = Modifier.balancedLogoSize(
+                        aspect,
+                        maxWidth = contentMaxWidth,
+                        maxHeight = if (isTablet) 72.dp else 80.dp,
+                        widthFraction = if (isTablet) 0.56f else 0.6f,
+                        verticalAlignment = Alignment.Bottom,
+                    )
                     if (logoPlaceholder != null) {
                         Image(
                             painter = logoPlaceholder,
                             contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                            modifier = logoModifier,
+                            modifier = logoModifier(logoPlaceholder.logoAspectRatioOrNull()),
                             contentScale = ContentScale.Fit,
                         )
                     } else if (logoUrl != null && !logoLoadError) {
+                        var logoAspect by rememberLogoAspectRatio(logoUrl)
                         AsyncImage(
                             model = logoUrl,
                             contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                            modifier = logoModifier,
+                            modifier = logoModifier(logoAspect),
                             alignment = Alignment.Center,
                             contentScale = ContentScale.Fit,
+                            onSuccess = { logoAspect = it.painter.logoAspectRatioOrNull() },
                             onError = { logoLoadError = true },
                         )
                     } else {
