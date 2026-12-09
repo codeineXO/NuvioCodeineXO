@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import co.touchlab.kermit.Logger
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
@@ -19,6 +20,7 @@ import kotlin.io.path.exists
 
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
+    private val log = Logger.withTag("DesktopStorage")
     private val stores = mutableMapOf<String, Store>()
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -285,11 +287,15 @@ internal object DesktopStorage {
             }
         }
 
+        // Atomic: a crash or full disk mid-write must never leave a truncated preferences file.
         private fun writeSnapshotToDisk(snapshot: Properties) {
-            Files.createDirectories(file.parent)
-            Files.newOutputStream(file).use { output ->
-                snapshot.store(output, "Nuvio desktop preferences")
-            }
+            runCatching {
+                DesktopCache.writeAtomically(file) { pending ->
+                    Files.newOutputStream(pending).use { output ->
+                        snapshot.store(output, "Nuvio desktop preferences")
+                    }
+                }
+            }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }
         }
 
         private fun ensureLoaded() {

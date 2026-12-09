@@ -18,6 +18,8 @@ private data class StoredContinueWatchingPreferences(
     val useEpisodeThumbnails: Boolean = true,
     @SerialName("show_unaired_next_up")
     val showUnairedNextUp: Boolean = true,
+    @SerialName("show_premieres_in_cw")
+    val showPremieresInCw: Boolean = true,
     @SerialName("blur_continue_watching_next_up")
     val blurNextUp: Boolean = false,
     @SerialName("unblur_next_up_on_hover")
@@ -97,6 +99,7 @@ object ContinueWatchingPreferencesRepository {
                 upNextFromFurthestEpisode = stored.upNextFromFurthestEpisode,
                 useEpisodeThumbnails = stored.useEpisodeThumbnails,
                 showUnairedNextUp = stored.showUnairedNextUp,
+                showPremieresInCw = stored.showPremieresInCw,
                 blurNextUp = stored.blurNextUp,
                 unblurNextUpOnHover = stored.unblurNextUpOnHover,
                 dismissedNextUpKeys = normalizeDismissedNextUpKeys(stored.dismissedNextUpKeys),
@@ -136,6 +139,12 @@ object ContinueWatchingPreferencesRepository {
     fun setShowUnairedNextUp(enabled: Boolean) {
         ensureLoaded()
         _uiState.value = _uiState.value.copy(showUnairedNextUp = enabled)
+        persist()
+    }
+
+    fun setShowPremieresInCw(enabled: Boolean) {
+        ensureLoaded()
+        _uiState.value = _uiState.value.copy(showPremieresInCw = enabled)
         persist()
     }
 
@@ -208,6 +217,7 @@ object ContinueWatchingPreferencesRepository {
                     upNextFromFurthestEpisode = _uiState.value.upNextFromFurthestEpisode,
                     useEpisodeThumbnails = _uiState.value.useEpisodeThumbnails,
                     showUnairedNextUp = _uiState.value.showUnairedNextUp,
+                    showPremieresInCw = _uiState.value.showPremieresInCw,
                     blurNextUp = _uiState.value.blurNextUp,
                     unblurNextUpOnHover = _uiState.value.unblurNextUpOnHover,
                     dismissedNextUpKeys = _uiState.value.dismissedNextUpKeys,

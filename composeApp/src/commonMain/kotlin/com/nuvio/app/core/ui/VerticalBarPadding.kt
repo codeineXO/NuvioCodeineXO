@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 val LocalVerticalBarPadding = compositionLocalOf { PaddingValues() }
+val LocalVerticalBarWidth = compositionLocalOf { 0.dp }
 
 @Composable
 fun PaddingValues.withVerticalBar(): PaddingValues {
@@ -36,8 +37,11 @@ fun centeredVerticalBarPadding(minimum: Dp = 0.dp): PaddingValues {
     )
 }
 
+// iOS provides LocalVerticalBarWidth; desktop derives it from the sidebar inset, which screens
+// override per layout (e.g. details resets it), so it must not default to 0 there.
 @Composable
 fun verticalBarWidth(): Dp {
+    LocalVerticalBarWidth.current.takeIf { it > 0.dp }?.let { return it }
     val verticalBar = LocalVerticalBarPadding.current
     val layoutDirection = LocalLayoutDirection.current
     return verticalBar.calculateStartPadding(layoutDirection) + verticalBar.calculateEndPadding(layoutDirection)

@@ -424,6 +424,7 @@ internal class NativePlayerController(
         decoderPriority: Int,
         nvidiaRtxSuperResolutionEnabled: Boolean,
         nvidiaRtxHdrEnabled: Boolean = false,
+        disableAudio: Boolean = false,
         onError: (String?) -> Unit,
     ) {
         ensureScopesActive()
@@ -450,6 +451,7 @@ internal class NativePlayerController(
                 decoderPriority = decoderPriority,
                 nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
                 nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
+                disableAudio = disableAudio,
                 onError = onError,
             )
         )
@@ -759,6 +761,9 @@ internal class NativePlayerController(
                             liveModeHandle = 0L
                             liveModeRewindSeconds = -1
                             parallelProxy?.let { parallelProxyTokens[created] = it.token }
+                            if (pending.disableAudio) {
+                                runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
+                            }
                             true
                         } else {
                             false
@@ -2438,6 +2443,25 @@ internal class NativePlayerController(
         nativeSeekTo(current, clampedPosition)
     }
 
+    override fun playWithoutAudio() {
+        val pending = pendingSource ?: return
+        val positionMs = handle.takeIf { it != 0L }
+            ?.let { current -> runCatching { NativePlayerBridge.positionMs(current) }.getOrNull() }
+            ?: pending.initialPositionMs
+        attach(
+            sourceUrl = pending.sourceUrl,
+            sourceHeaders = pending.headerLines.toHeaderMap(),
+            lavfOptions = pending.lavfOptions,
+            playWhenReady = pending.playWhenReady,
+            initialPositionMs = positionMs.coerceAtLeast(0L),
+            decoderPriority = pending.decoderPriority,
+            nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
+            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            disableAudio = true,
+            onError = pending.onError,
+        )
+    }
+
     override fun retry() {
         val pending = pendingSource ?: return
         attach(
@@ -3101,6 +3125,7 @@ private data class PendingSource(
     val decoderPriority: Int,
     val nvidiaRtxSuperResolutionEnabled: Boolean,
     val nvidiaRtxHdrEnabled: Boolean,
+    val disableAudio: Boolean = false,
     val onError: (String?) -> Unit,
 )
 

@@ -29,6 +29,7 @@ import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.diagnostics.DesktopDebugLog
 import com.nuvio.app.core.instance.DesktopSingleInstanceController
 import com.nuvio.app.core.ui.DesktopAppShutdown
+import com.nuvio.app.core.storage.DesktopJnaBootstrap
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.ProvideDesktopWindowInsets
 import com.nuvio.app.features.discordrpc.DiscordPresenceManager
@@ -71,6 +72,8 @@ fun main(args: Array<String>) {
     }
     // First, so startup and crashes are captured when debug logging is on.
     DesktopDebugLog.install()
+    // Before any JNA use: load jnidispatch from the app cache instead of %TEMP%.
+    DesktopJnaBootstrap.configure()
 
     // On Linux, initialize GTK BEFORE AWT/Compose/Skia to prevent GdkDisplayManager
     // type registration conflict (Skiko partially loads GDK without full GTK init).

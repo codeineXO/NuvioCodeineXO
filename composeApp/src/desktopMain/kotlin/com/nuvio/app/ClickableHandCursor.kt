@@ -148,22 +148,25 @@ private class HandCursorController(private val window: ComposeWindow) : AWTEvent
         val position = Offset(pointInContent.x * scale, pointInContent.y * scale)
         // Later owners are layers drawn above earlier ones (popups, dialogs): the topmost one under the
         // pointer decides, so a dialog never lets clicks targets behind it show the hand.
-        var root: SemanticsNode? = null
-        var rootWindowOrigin = Offset.Zero
-        for (owner in window.semanticsOwners.reversed()) {
-            val node = owner.rootSemanticsNode
-            val bounds = node.boundsInWindow
-            if (bounds.contains(position)) {
-                root = node
-                rootWindowOrigin = bounds.topLeft
-                break
+        // A node can detach between the owner walk and the lookup (a closing popup); treat that as no target.
+        val target = runCatching {
+            var root: SemanticsNode? = null
+            var rootWindowOrigin = Offset.Zero
+            for (owner in window.semanticsOwners.reversed()) {
+                val node = owner.rootSemanticsNode
+                val bounds = node.boundsInWindow
+                if (bounds.contains(position)) {
+                    root = node
+                    rootWindowOrigin = bounds.topLeft
+                    break
+                }
             }
-        }
-        if (root == null) return false
-        // boundsInWindow asks Swing for the window position (a native call) on every node; root
-        // coordinates stay inside Compose, so convert the pointer once and compare in those.
-        val positionInRoot = position - rootWindowOrigin + root.boundsInRoot.topLeft
-        val target = findClickable(root, positionInRoot) ?: return false
+            if (root == null) return false
+            // boundsInWindow asks Swing for the window position (a native call) on every node; root
+            // coordinates stay inside Compose, so convert the pointer once and compare in those.
+            val positionInRoot = position - rootWindowOrigin + root.boundsInRoot.topLeft
+            findClickable(root, positionInRoot)
+        }.getOrNull() ?: return false
         val config = target.config
         return !config.contains(SemanticsProperties.Disabled) &&
             !config.contains(SemanticsProperties.EditableText) &&

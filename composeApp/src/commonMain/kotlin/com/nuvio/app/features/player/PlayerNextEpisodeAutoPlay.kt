@@ -346,7 +346,13 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSourcesIfDue() {
     )
     val dueByEnd = playbackSnapshot.durationMs > 0L &&
         (playbackSnapshot.durationMs - playbackSnapshot.positionMs) <= preloadLeadMs
-    if (!dueByCard && !dueByEnd) return
+    val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
+        skipIntervals = skipIntervals,
+        durationMs = playbackSnapshot.durationMs,
+    )
+    val dueByPostCreditsSkip = postCreditsSkipStartMs != null &&
+        playbackSnapshot.positionMs + preloadLeadMs >= postCreditsSkipStartMs
+    if (!dueByCard && !dueByEnd && !dueByPostCreditsSkip) return
 
     val type = contentType ?: parentMetaType
     if (PlayerStreamsRepository.hasEpisodeStreamsFor(type, nextEp.videoId, nextEp.season, nextEp.episode)) return

@@ -2336,6 +2336,10 @@ public:
     void selectAudioTrackId(int trackId) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        if (trackId < 0) {
+            mpvApi().setPropertyString(mpv, "aid", "no");
+            return;
+        }
         int64_t id = trackId;
         // Already playing this track (e.g. alang picked it at open): leave the decoder alone.
         int64_t current = -1;
@@ -3617,6 +3621,8 @@ private:
         setMpvOptionStringLocked("input-default-bindings", "yes");
         setMpvOptionStringLocked("input-vo-keyboard", "no");
         setMpvOptionStringLocked("keep-open", "yes");
+        // Keep the video playing when an audio track fails to initialize (e.g. audio-only DRM).
+        setMpvOptionStringLocked("stop-playback-on-init-failure", "no");
         setMpvOptionStringLocked("volume-max", "200");
         setMpvOptionStringLocked("vo", "gpu-next,gpu,");
         if (rtxRequested) {

@@ -63,6 +63,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onContinueStillWatching: () -> Unit,
     onExitStillWatching: () -> Unit,
     errorMessage: String?,
+    onPlayWithoutAudio: (() -> Unit)? = null,
     onDismissError: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -154,6 +155,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     if (errorMessage != null) {
         ErrorModal(
             message = errorMessage,
+            onPlayWithoutAudio = onPlayWithoutAudio,
             onDismiss = onDismissError,
         )
     }
