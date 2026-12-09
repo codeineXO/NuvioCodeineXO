@@ -65,6 +65,7 @@ enum class PlayerShortcutAction(
     SpeedUp("speedUp", PlayerShortcutGroup.Playback, listOf("Shift+Period")),
     SpeedReset("speedReset", PlayerShortcutGroup.Playback, listOf("Slash")),
     NextEpisode("nextEpisode", PlayerShortcutGroup.Playback, listOf("KeyN")),
+    GoToLive("goToLive", PlayerShortcutGroup.Playback, listOf("End")),
     CycleAudio("cycleAudio", PlayerShortcutGroup.Tracks, listOf("Shift+KeyB")),
     CycleSubtitles("cycleSubtitles", PlayerShortcutGroup.Tracks, listOf("KeyB")),
     ToggleSubtitles("toggleSubtitles", PlayerShortcutGroup.Tracks, listOf("KeyV")),

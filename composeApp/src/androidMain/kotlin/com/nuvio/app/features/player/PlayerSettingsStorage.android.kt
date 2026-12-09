@@ -1889,6 +1889,10 @@ actual object PlayerSettingsStorage {
 
     actual fun savePlayerAutoHideMode(mode: String) {}
 
+    actual fun loadLiveRewindBufferSeconds(): Int? = null
+
+    actual fun saveLiveRewindBufferSeconds(seconds: Int) {}
+
     // HLS quality capping is a Windows desktop feature.
     actual fun loadHlsMaxResolution(): Int? = null
     actual fun saveHlsMaxResolution(height: Int) = Unit

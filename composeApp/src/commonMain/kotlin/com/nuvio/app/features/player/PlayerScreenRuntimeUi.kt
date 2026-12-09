@@ -203,6 +203,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 seasonNumber = seasonNumber,
                 episodeNumber = episodeNumber,
                 isSeries = runtime.isSeries,
+                isLive = runtime.isLivePlayback,
             ),
         )
     }
@@ -316,7 +317,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             clearKeys = activeStream?.behaviorHints?.clearKeys,
             externalSubtitles = externalSubtitles,
             streamType = activeStreamType,
-            initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
+            // A live channel always opens at the live edge, never at an old resume point.
+            initialPositionMs = activeInitialPositionMs.takeIf { it > 0L && !liveContentHint },
             initialPositionRequestKey = initialPositionRequestKey,
         )
     }
@@ -582,7 +584,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         title = title,
         mediaContentType = mediaClassification.type,
         playerUiMode = playerSettingsUiState.playerUiMode.storageKey,
-        seekPreviewEnabled = playerSettingsUiState.seekPreviewEnabled,
+        // Live has no fixed frames to preview, and thumbfast would open the live source a second time.
+        seekPreviewEnabled = playerSettingsUiState.seekPreviewEnabled && !isLivePlayback,
         seekPreviewWhileDragging = playerSettingsUiState.seekPreviewWhileDragging,
         seekPreviewWhileHovering = playerSettingsUiState.seekPreviewWhileHovering,
         seekPreviewWhileKeyboardSeeking = playerSettingsUiState.seekPreviewWhileKeyboardSeeking,
@@ -774,6 +777,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             isPlaying = playbackSnapshot.isPlaying,
             isEnded = playbackSnapshot.isEnded,
             isLoading = playbackSnapshot.isLoading,
+            isLive = isLivePlayback,
+            liveLabels = PlayerLiveLabels(
+                live = stringResource(Res.string.compose_player_live),
+                goToLive = stringResource(Res.string.compose_player_go_to_live),
+                reconnecting = stringResource(Res.string.compose_player_live_reconnecting),
+                streamLost = stringResource(Res.string.compose_player_live_lost),
+            ),
         ),
         isLocked = playerControlsLocked,
         lockedOverlayVisible = lockedOverlayVisible,
@@ -1555,6 +1565,12 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(rawType: String, valu
             controlsVisible = false
         }
         "seekPreviewExpired" -> requestSeekPreviewRefresh()
+        // The controls send the live point (absolute ms) they computed from the buffered edge.
+        "goToLive" -> {
+            if (!isLivePlayback) return false
+            playerController?.seekTo(value.toLong().coerceAtLeast(0L))
+            applyNativePlaybackState(play = true)
+        }
         "keepChromeVisible" -> {
             controlsVisible = true
             controlsActivityTick += 1

@@ -247,7 +247,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     // Seekr only: Thumbfast previews decode frames locally and need no lookup.
-    val seekPreviewEnabled = playerSettingsUiState.seekPreviewEnabled &&
+    val seekPreviewEnabled = playerSettingsUiState.seekPreviewEnabled && !isLivePlayback &&
         !(isWindows && playerSettingsUiState.seekPreviewSource == SeekPreviewSource.THUMBFAST)
     val seekrApiKey = playerSettingsUiState.seekrApiKey
     val currentDurationMs = playbackSnapshot.durationMs

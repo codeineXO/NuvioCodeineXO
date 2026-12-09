@@ -5644,3 +5644,80 @@ html.edge-button-geometry .player.ui-codeinexo .codeine-back-button {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
 }
+
+/* ==========================================================================
+   Live TV: LIVE chip (jumps back to live) instead of position / length
+   ========================================================================== */
+
+.live-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 11px;
+  background: rgba(0, 0, 0, .5);
+  color: var(--theme-control-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, .7);
+}
+
+.live-chip[hidden] {
+  display: none !important;
+}
+
+.live-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--theme-focus);
+}
+
+.live-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--theme-danger);
+}
+
+.live-chip.behind .live-chip-dot {
+  background: var(--theme-text-muted);
+}
+
+.live-chip-behind:empty {
+  display: none;
+}
+
+.live-chip-behind {
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--theme-text-secondary);
+}
+
+/* Live hides what has no meaning there: the time labels, episodes, subtitles, chapters, "ends at". */
+.player.live-mode #timeLabel,
+.player.live-mode .time-row,
+.player.live-mode .codeine-time-pill,
+.player.live-mode #codeineChapterTitle,
+.player.live-mode #episodesButton,
+.player.live-mode #codeineEpisodesButton,
+.player.live-mode #subtitlesButton,
+.player.live-mode #codeineSubtitlesButton,
+.player.live-mode .torrent-stats-dot,
+.player.live-mode #torrentStatsEnds {
+  display: none !important;
+}
+
+/* A rewind window of 0: nothing to seek, keep the row's layout. */
+.player.live-no-rewind #seek,
+.player.live-no-rewind .codeine-seek-container > * {
+  visibility: hidden;
+  pointer-events: none;
+}

@@ -83,6 +83,7 @@ internal val CodeineXOSection.searchRows: List<CodeineXOSearchRow>
             row("xo-hls-max-resolution", Res.string.hls_max_resolution_title),
             row("xo-parallel-connections", Res.string.parallel_connections_title, Res.string.parallel_connections_description, windowsOnly),
             row("xo-parallel-connections-count", Res.string.parallel_connections_count_title, isVisible = windowsOnly),
+            row("xo-live-rewind-buffer", Res.string.live_rewind_buffer_title, Res.string.live_rewind_buffer_description, windowsOnly),
         )
         CodeineXOSection.Video -> listOf(
             row("xo-anime-upscaler", Res.string.xo_anime_upscaler, Res.string.xo_anime_upscaler_search),

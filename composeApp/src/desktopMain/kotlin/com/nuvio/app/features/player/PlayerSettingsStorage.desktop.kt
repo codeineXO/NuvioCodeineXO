@@ -43,6 +43,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     private const val playerUiScaleKey = "player_ui_scale"
     // Per-machine: deliberately not in syncKeys.
     private const val playerAutoHideModeKey = "player_auto_hide_mode"
+    // Per-machine: deliberately not in syncKeys.
+    private const val liveRewindBufferSecondsKey = "live_rewind_buffer_seconds"
     private const val autoSkipMovieCreditsKey = "auto_skip_movie_credits"
     private const val preloadNextEpisodeSourcesKey = "preload_next_episode_sources"
     private const val stillWatchingEnabledKey = "still_watching_enabled"
@@ -464,6 +466,8 @@ internal actual object PlayerSettingsStorage : PlaybackBufferPresetStorage {
     actual fun savePlayerUiScale(scale: Int) = saveInt(playerUiScaleKey, scale)
     actual fun loadPlayerAutoHideMode(): String? = loadString(playerAutoHideModeKey)
     actual fun savePlayerAutoHideMode(mode: String) = saveString(playerAutoHideModeKey, mode)
+    actual fun loadLiveRewindBufferSeconds(): Int? = loadInt(liveRewindBufferSecondsKey)
+    actual fun saveLiveRewindBufferSeconds(seconds: Int) = saveInt(liveRewindBufferSecondsKey, seconds)
 
     private fun scoped(key: String): String = ProfileScopedKey.of(key)
     private fun loadString(key: String): String? = store.getString(scoped(key))

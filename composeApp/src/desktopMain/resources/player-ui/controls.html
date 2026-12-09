@@ -558,6 +558,7 @@
             <button class="action optional stats-toggle-btn" id="statsButton" type="button" aria-label="Playback statistics" aria-pressed="false"><svg><use href="#icon-info-circle"></use></svg><span id="statsLabel">Stream info</span></button>
           </div>
           <div class="playback-status">
+            <button class="live-chip" id="liveChip" type="button" data-command="goToLive" aria-label="LIVE" hidden><span class="live-chip-dot" aria-hidden="true"></span><span class="live-chip-label">LIVE</span><span class="live-chip-behind"></span></button>
             <div class="volume-control" id="volumeControl" aria-label="Volume">
               <button class="volume-button" id="volumeButton" aria-label="Mute" type="button">
                 <svg><use id="volumeIcon" href="#icon-volume"></use></svg>
@@ -583,6 +584,7 @@
               <input id="codeineVolumeSlider" class="volume-slider codeine-volume-slider" type="range" min="0" max="200" value="100" aria-label="Volume">
             </div>
             <button class="codeine-chapter-title" id="codeineChapterTitle" type="button" data-command="chapters" data-tooltip="Chapters" data-shortcut="C" hidden></button>
+            <button class="live-chip codeine-live-chip" id="codeineLiveChip" type="button" data-command="goToLive" aria-label="LIVE" hidden><span class="live-chip-dot" aria-hidden="true"></span><span class="live-chip-label">LIVE</span><span class="live-chip-behind"></span></button>
             <div class="codeine-time-label" id="codeineTimeLabel">0:00 / 0:00</div>
           </div>
           <div class="codeine-controls-right">

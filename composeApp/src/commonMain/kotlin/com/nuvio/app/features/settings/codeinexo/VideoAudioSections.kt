@@ -18,6 +18,7 @@ import com.nuvio.app.features.player.VideoEnhancementsHardwareNote
 import com.nuvio.app.features.settings.AnimeUpscalerModeDialog
 import com.nuvio.app.features.settings.AnimeUpscalerOptionDialog
 import com.nuvio.app.features.settings.HlsMaxResolutionSetting
+import com.nuvio.app.features.settings.LiveRewindBufferSetting
 import com.nuvio.app.features.settings.LocalWindowsMpvConfigRow
 import com.nuvio.app.features.settings.ParallelConnectionsSetting
 import com.nuvio.app.features.settings.SettingsChoiceDialog
@@ -42,6 +43,8 @@ internal fun PlaybackEngineSection(isTablet: Boolean) {
             if (isWindows) {
                 SettingsGroupDivider(isTablet = isTablet)
                 ParallelConnectionsSetting(isTablet)
+                SettingsGroupDivider(isTablet = isTablet)
+                LiveRewindBufferSetting(isTablet)
             }
         }
     }

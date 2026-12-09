@@ -827,6 +827,14 @@
     <string name="settings_playback_player_auto_hide_edges">Screen edges only</string>
     <string name="settings_playback_player_auto_hide_seconds">%1$s seconds</string>
     <string name="settings_playback_player_auto_hide_one_second">1 second</string>
+    <string name="live_rewind_buffer_title">Live Rewind Buffer</string>
+    <string name="live_rewind_buffer_description">How far you can rewind live TV behind the live edge</string>
+    <string name="live_rewind_buffer_off">Off (no rewinding)</string>
+    <string name="live_rewind_buffer_seconds">%1$s seconds</string>
+    <string name="compose_player_live">LIVE</string>
+    <string name="compose_player_go_to_live">Go to live</string>
+    <string name="compose_player_live_reconnecting">Reconnecting…</string>
+    <string name="compose_player_live_lost">The live stream stopped and could not be reconnected.</string>
     <string name="settings_scale_percentage_format">%1$d%%</string>
     <string name="settings_appearance_section_home">HOME</string>
     <string name="settings_appearance_section_theme">THEME</string>

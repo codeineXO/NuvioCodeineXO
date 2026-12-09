@@ -300,7 +300,9 @@ internal fun PresenceSnapshot.toDiscordActivity(
     is PresenceSnapshot.Player -> {
         val isSeriesContent = isSeries || !episodeLabel.isNullOrBlank()
         val episode = episodeLabel?.takeIf { episodeNameEnabled }?.toDiscordEpisodeLabel()
-        val playerState = if (isSeriesContent && episodeNameEnabled) {
+        val playerState = if (isLive) {
+            if (isPlaying) "LIVE" else "LIVE • Paused"
+        } else if (isSeriesContent && episodeNameEnabled) {
             val epName = episode ?: "Episode"
             if (isPlaying) epName else "$epName • Paused"
         } else {
@@ -336,7 +338,7 @@ internal fun PresenceSnapshot.toDiscordActivity(
                 // start + end -> Discord renders a live progress bar with time remaining.
                 DiscordActivityTimestamps(
                     start = startSecs,
-                    end = if (durationMs > 0L) startSecs + durationMs / 1_000L else null,
+                    end = if (!isLive && durationMs > 0L) startSecs + durationMs / 1_000L else null,
                 )
             } else {
                 null

@@ -320,6 +320,8 @@ data class PlayerPlaybackSnapshot(
     val downloadSpeedAvailable: Boolean = false,
     // Explicit pause state, independent of transient loading during seeks.
     val isPaused: Boolean = !isPlaying,
+    /** The engine's own live (true) or recorded (false) verdict; null until it knows. */
+    val isLiveStream: Boolean? = null,
 )
 
 internal fun PlayerPlaybackSnapshot.isPlayingForPresence(temporarySeekPause: Boolean = false): Boolean =

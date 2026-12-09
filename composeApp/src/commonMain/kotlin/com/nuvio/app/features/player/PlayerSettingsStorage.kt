@@ -277,6 +277,8 @@ internal expect object PlayerSettingsStorage {
     fun savePlayerUiScale(scale: Int)
     fun loadPlayerAutoHideMode(): String?
     fun savePlayerAutoHideMode(mode: String)
+    fun loadLiveRewindBufferSeconds(): Int?
+    fun saveLiveRewindBufferSeconds(seconds: Int)
     fun loadNvidiaRtxHdrEnabled(): Boolean?
     fun saveNvidiaRtxHdrEnabled(enabled: Boolean)
     fun loadHlsMaxResolution(): Int?

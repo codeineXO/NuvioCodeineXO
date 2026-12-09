@@ -61,5 +61,7 @@ internal sealed interface PresenceSnapshot {
         val seasonNumber: Int? = null,
         val episodeNumber: Int? = null,
         val isSeries: Boolean = false,
+        /** Live TV: no progress bar, just the time watched. */
+        val isLive: Boolean = false,
     ) : PresenceSnapshot
 }

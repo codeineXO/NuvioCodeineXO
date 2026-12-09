@@ -191,6 +191,8 @@ internal class NativePlayerController(
         val json = Json { ignoreUnknownKeys = true }
         val log = Logger.withTag("NativePlayerControls")
 
+        const val LIVE_WATCHDOG_TICK_MS = 1_000L
+
         /** Cap on waiting for the previous player's teardown so a hung one cannot block playback. */
         const val TEARDOWN_WAIT_MS = 5_000L
 
@@ -318,6 +320,17 @@ internal class NativePlayerController(
     private var releaseTimedOut: Boolean = false
     private var terminalReleaseFailure: String? = null
     private var controlsState = PlayerControlsState()
+    // Live TV: the handle running with live cache options, its rewind window, and the reconnect watchdog.
+    @Volatile
+    private var liveModeHandle: Long = 0L
+    private var liveModeRewindSeconds: Int = -1
+    private val liveReconnect = LiveReconnectPolicy()
+    private var liveWatchdogJob: Job? = null
+    /** Bumped on every live (re)start so the controls restart their live timeline. */
+    private var liveSessionToken: Long = 0L
+    /** Live or recorded, for the handle it was made for: manifest probe plus a growing-duration fallback. */
+    @Volatile
+    private var liveStreamDetection: Pair<Long, LiveStreamDetector>? = null
     private var pictureInPictureActive = false
     @Volatile
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel(volumeLimit())
@@ -741,6 +754,10 @@ internal class NativePlayerController(
                             handle = created
                             attachedSource = pending
                             lastAppliedPlaybackBuffer = null
+                            liveStreamDetection = created to LiveStreamDetector()
+                            // A new player may reuse a released one's address: never take it for one already in live mode.
+                            liveModeHandle = 0L
+                            liveModeRewindSeconds = -1
                             parallelProxy?.let { parallelProxyTokens[created] = it.token }
                             true
                         } else {
@@ -753,6 +770,7 @@ internal class NativePlayerController(
                         ParallelStreamProxy.unregister(parallelProxy?.token)
                         return@onSuccess
                     }
+                    probeLiveManifest(created, resolvedSource, pending.headerLines)
                     SwingUtilities.invokeLater {
                         val shouldConfigure = synchronized(lifecycleLock) {
                             when {
@@ -901,6 +919,7 @@ internal class NativePlayerController(
         }
         currentVolumeLevel = stateWithEnhancements.volumeLevel ?: currentVolumeLevel
         controlsState = stateWithEnhancements
+        syncLiveMode(current, stateWithEnhancements.playback.isLive)
         RemotePlayerLink.publish(this, stateWithEnhancements)
         val hlsQuality = currentHlsQualityControls()
         RemotePlayerLink.publishQuality(this, hlsQuality)
@@ -923,6 +942,8 @@ internal class NativePlayerController(
             hlsQuality = hlsQuality,
             shortcutsJson = currentShortcutsJson(),
             debugLogging = com.nuvio.app.core.diagnostics.DebugLog.isEnabled,
+            liveSessionToken = liveSessionToken,
+            liveRewindSeconds = PlayerSettingsRepository.uiState.value.liveRewindBufferSeconds,
         )
         if (structureKey == lastSentControlsStructureKey) return
         lastSentControlsStructureKey = structureKey
@@ -945,7 +966,8 @@ internal class NativePlayerController(
         val controlsJson = stateToSend.toControlsJson(isFullscreen, ::refreshControlsForImage, currentPlaybackStats)
             .dropLast(1) + ",\"remoteClick\":${JsonPrimitive(remoteClickTarget)},\"remoteClickToken\":$remoteClickCount" +
             structureKey.hlsQuality.toJsonFields() + ",\"shortcuts\":" + structureKey.shortcutsJson +
-            ",\"debugLogging\":${structureKey.debugLogging}}"
+            ",\"debugLogging\":${structureKey.debugLogging}" +
+            ",\"liveSessionToken\":${structureKey.liveSessionToken},\"liveRewindMs\":${structureKey.liveRewindSeconds * 1000L}}"
         NativePlayerBridge.updateControls(current, controlsJson)
     }
 
@@ -1183,12 +1205,125 @@ internal class NativePlayerController(
     }
 
     private fun applyPlaybackBufferPreset(target: Long) = synchronized(lifecycleLock) {
-        if (handle != target || releaseRequested) return@synchronized
+        if (handle != target || releaseRequested || liveModeHandle == target) return@synchronized
         val update = target to playbackBufferPreset
         if (lastAppliedPlaybackBuffer == update) return@synchronized
         runCatching { nativeSetPlaybackBufferPreset(target, playbackBufferPreset) }
             .onSuccess { lastAppliedPlaybackBuffer = update }
             .onFailure { log.w(it) { "Failed to update playback buffer handle=$target" } }
+    }
+
+    /**
+     * Puts [current] into live mode (live cache window, reconnect watchdog) while the app says the
+     * playback is live, and back to the normal cache when an item it took for live turns out to be
+     * a recording. Windows only: the live options go through mpv commands.
+     */
+    private fun syncLiveMode(current: Long, live: Boolean) {
+        if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return
+        val rewindSeconds = PlayerSettingsRepository.uiState.value.liveRewindBufferSeconds
+        if (live) {
+            if (liveModeHandle == current && liveModeRewindSeconds == rewindSeconds) return
+            val newSession = liveModeHandle != current
+            liveModeHandle = current
+            liveModeRewindSeconds = rewindSeconds
+            LiveCacheWindow.forRewindSeconds(rewindSeconds).mpvProperties().forEach { (name, value) ->
+                runCatching { NativePlayerBridge.windowsCommand(current, arrayOf("set", name, value)) }
+                    .onFailure { log.w(it) { "live option $name failed handle=$current" } }
+            }
+            log.d { "live mode on handle=$current rewindSeconds=$rewindSeconds" }
+            if (newSession) {
+                liveSessionToken += 1
+                startLiveWatchdog(current)
+            }
+        } else if (liveModeHandle == current) {
+            liveModeHandle = 0L
+            liveModeRewindSeconds = -1
+            liveWatchdogJob?.cancel()
+            liveWatchdogJob = null
+            runCatching { NativePlayerBridge.windowsCommand(current, arrayOf("set", "force-seekable", "yes")) }
+            lastAppliedPlaybackBuffer = null
+            applyPlaybackBufferPreset(current)
+            log.d { "live mode off handle=$current" }
+        }
+    }
+
+    private fun startLiveWatchdog(target: Long) {
+        liveWatchdogJob?.cancel()
+        liveReconnect.reset()
+        ensureScopesActive()
+        liveWatchdogJob = playerScope.launch {
+            while (isActive) {
+                delay(LIVE_WATCHDOG_TICK_MS)
+                val sample = readState<LiveReconnectPolicy.Sample?>(null) { current ->
+                    if (current != target) return@readState null
+                    LiveReconnectPolicy.Sample(
+                        isLoading = NativePlayerBridge.isLoading(current),
+                        isPaused = NativePlayerBridge.isPaused(current),
+                        isEnded = NativePlayerBridge.isEnded(current),
+                        positionMs = NativePlayerBridge.positionMs(current),
+                    )
+                }
+                val keepGoing = withContext(Dispatchers.Swing) {
+                    if (releaseRequested || handle != target || liveModeHandle != target) return@withContext false
+                    if (sample != null) {
+                        when (val action = liveReconnect.onSample(sample, System.currentTimeMillis())) {
+                            is LiveReconnectPolicy.Action.Reconnect -> reconnectLive(target, action.attempt)
+                            LiveReconnectPolicy.Action.GiveUp -> giveUpLive(target)
+                            LiveReconnectPolicy.Action.Recovered -> log.d { "live stream recovered handle=$target" }
+                            LiveReconnectPolicy.Action.None -> Unit
+                        }
+                    }
+                    true
+                }
+                if (!keepGoing) break
+            }
+        }
+    }
+
+    /** Reads the source's manifest beside playback; the answer reaches the app through the next snapshot. */
+    private fun probeLiveManifest(target: Long, sourceUrl: String, headerLines: List<String>) {
+        ensureScopesActive()
+        playerScope.launch(Dispatchers.IO) {
+            val verdict = LiveManifestProbe.probe(sourceUrl, headerLines) ?: return@launch
+            val detection = liveStreamDetection?.takeIf { it.first == target } ?: return@launch
+            detection.second.manifestVerdict = verdict
+            log.d { "manifest says ${if (verdict) "live" else "recorded"} handle=$target" }
+        }
+    }
+
+    /** True when the live watchdog takes a failed (re)open over from the normal error path. */
+    private fun handleLiveLoadFailure(): Boolean {
+        val current = handle
+        if (current == 0L || liveModeHandle != current) return false
+        val handled = liveReconnect.onLoadFailed(System.currentTimeMillis())
+        if (handled) log.w { "live stream failed to open; retrying handle=$current" }
+        return handled
+    }
+
+    private fun reconnectLive(target: Long, attempt: Int) {
+        val source = attachedSource ?: return
+        // The trimmed master is served locally and stays valid; otherwise reopen the original URL,
+        // which also re-resolves a gateway's short-lived redirect.
+        val url = hlsPrepared?.localUrl ?: source.sourceUrl
+        log.w { "live stream stalled; reconnect attempt=$attempt handle=$target" }
+        liveSessionToken += 1
+        controlsState = controlsState.copy(
+            notificationMessage = controlsState.playback.liveLabels.reconnecting,
+            notificationToken = System.currentTimeMillis(),
+        )
+        updateControls(controlsState)
+        val replaced = runCatching { NativePlayerBridge.replaceSource(target, url, 0L) }
+            .onFailure { error -> log.w(error) { "live reconnect failed handle=$target" } }
+            .getOrDefault(false)
+        if (!replaced) liveReconnect.onLoadFailed(System.currentTimeMillis())
+    }
+
+    private fun giveUpLive(target: Long) {
+        log.w { "live stream lost; giving up handle=$target" }
+        liveWatchdogJob?.cancel()
+        liveWatchdogJob = null
+        val source = pendingSource ?: return
+        source.onError(controlsState.playback.liveLabels.streamLost)
     }
 
     private fun computeUpscalerState(): Pair<Boolean, Boolean> {
@@ -1417,7 +1552,7 @@ internal class NativePlayerController(
             "audio_night_filter_error" -> {
                 showMpvNotice(handle) { getString(Res.string.settings_playback_mpv_night_filter_error) }
             }
-            "loadFailed" -> reportLoadFailure()
+            "loadFailed" -> if (!handleLiveLoadFailure()) reportLoadFailure()
             "cursorActivity" -> host.noteCursorActivity()
             "scrubChange" -> {
                 // Fires for every drag step; scrubFinish/seekTo log where the scrub landed.
@@ -1914,7 +2049,9 @@ internal class NativePlayerController(
         val positionMs = NativePlayerBridge.positionMs(current)
         val rawBufferedMs = NativePlayerBridge.bufferedPositionMs(current)
         val rawIsEnded = NativePlayerBridge.isEnded(current)
-        val isEnded = rawIsEnded && (durationMs <= 0L || positionMs >= durationMs - 3_000L)
+        // A live stream that ends has dropped: the live watchdog reloads it, so the app never sees it end.
+        val isEnded = rawIsEnded && (durationMs <= 0L || positionMs >= durationMs - 3_000L) &&
+            liveModeHandle != current
         val bufferedPositionMs = if (durationMs > 2_000L && (rawBufferedMs >= durationMs - 2_000L || positionMs >= durationMs - 1_500L)) {
             durationMs
         } else {
@@ -1945,6 +2082,8 @@ internal class NativePlayerController(
             downloadSpeedAvailable = WindowsMpvSubStyleHelper.supportsCacheSpeed(),
             videoWidth = videoSize.width,
             videoHeight = videoSize.height,
+            isLiveStream = liveStreamDetection?.takeIf { it.first == current }?.second
+                ?.onSample(durationMs, isPlaying = !isPaused && !isLoading && !isEnded, nowMs = System.currentTimeMillis()),
         ).let(::applyQualitySwitch)
     }
 
@@ -3023,6 +3162,8 @@ private data class NativeControlsStructureKey(
     val hlsQuality: HlsQualityControls = HlsQualityControls(),
     val shortcutsJson: String = "{}",
     val debugLogging: Boolean = false,
+    val liveSessionToken: Long = 0L,
+    val liveRewindSeconds: Int = 0,
 )
 
 internal data class HlsQualityControls(
@@ -3432,6 +3573,12 @@ internal fun PlayerControlsState.toControlsJson(
         appendJsonField("isEnded", isEnded)
         append(',')
         appendJsonField("isLoading", isLoading)
+        append(',')
+        appendJsonField("isLive", playback.isLive)
+        append(',')
+        appendJsonField("liveLabel", playback.liveLabels.live)
+        append(',')
+        appendJsonField("goToLiveLabel", playback.liveLabels.goToLive)
         append(',')
         appendJsonField(
             "pipLabel",

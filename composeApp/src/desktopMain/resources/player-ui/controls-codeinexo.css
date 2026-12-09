@@ -2348,3 +2348,48 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+/* Live TV chip in the chapter title's place: plain text with the icons' soft shadow, no scrim. */
+.player.ui-codeinexo .codeine-live-chip {
+  height: var(--codeine-control-size);
+  padding-block: 0;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.95),
+    0 2px 6px rgba(0, 0, 0, 0.70),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: opacity 140ms ease;
+}
+
+.player.ui-codeinexo .codeine-live-chip:hover {
+  opacity: 0.8;
+}
+
+.player.ui-codeinexo .codeine-live-chip:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--theme-focus);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+
+.player.ui-codeinexo .codeine-live-chip .live-chip-dot {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.50));
+}
+
+.player.ui-codeinexo .codeine-live-chip .live-chip-behind {
+  color: #fff;
+  opacity: 0.8;
+}
+
+.player:not(.ui-codeinexo) .codeine-live-chip,
+.player.ui-official .codeine-live-chip,
+.player.ui-codeinexo .playback-status .live-chip {
+  display: none !important;
+}

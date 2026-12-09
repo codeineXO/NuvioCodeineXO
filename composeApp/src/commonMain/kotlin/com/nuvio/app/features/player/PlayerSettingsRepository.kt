@@ -153,6 +153,8 @@ data class PlayerSettingsUiState(
     val grainFilterEnabled: Boolean = false,
     val playerUiScale: Int = 100,
     val playerAutoHideMode: PlayerAutoHideMode = PlayerAutoHideMode.Default,
+    // Desktop live streams: seconds you can rewind behind the live edge (0 = no seeking).
+    val liveRewindBufferSeconds: Int = DefaultLiveRewindBufferSeconds,
     val nvidiaRtxHdrEnabled: Boolean = false,
     /** Highest HLS variant height played at startup; 0 plays the best variant. */
     val hlsMaxResolution: Int = 0,
@@ -313,6 +315,7 @@ object PlayerSettingsRepository {
     private var grainFilterEnabled = false
     private var playerUiScale = 100
     private var playerAutoHideMode = PlayerAutoHideMode.Default
+    private var liveRewindBufferSeconds = DefaultLiveRewindBufferSeconds
     private var nvidiaRtxHdrEnabled = false
     private var hlsMaxResolution = 0
     private var parallelConnectionsEnabled = false
@@ -449,6 +452,7 @@ object PlayerSettingsRepository {
         grainFilterEnabled = false
         playerUiScale = 100
         playerAutoHideMode = PlayerAutoHideMode.Default
+        liveRewindBufferSeconds = DefaultLiveRewindBufferSeconds
         nvidiaRtxHdrEnabled = false
         hlsMaxResolution = 0
         parallelConnectionsEnabled = false
@@ -688,6 +692,8 @@ object PlayerSettingsRepository {
         grainFilterEnabled = PlayerSettingsStorage.loadGrainFilterEnabled() ?: false
         playerUiScale = PlayerSettingsStorage.loadPlayerUiScale()?.coerceIn(50, 150) ?: 100
         playerAutoHideMode = PlayerAutoHideMode.fromStorageKey(PlayerSettingsStorage.loadPlayerAutoHideMode())
+        liveRewindBufferSeconds = PlayerSettingsStorage.loadLiveRewindBufferSeconds()
+            ?.takeIf { it in LiveRewindBufferSecondsOptions } ?: DefaultLiveRewindBufferSeconds
         nvidiaRtxHdrEnabled = PlayerSettingsStorage.loadNvidiaRtxHdrEnabled() ?: false
         hlsMaxResolution = PlayerSettingsStorage.loadHlsMaxResolution()?.takeIf { it in HlsMaxResolutionOptions } ?: 0
         parallelConnectionsEnabled = PlayerSettingsStorage.loadParallelConnectionsEnabled() ?: false
@@ -1644,6 +1650,15 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.savePlayerAutoHideMode(mode.storageKey)
     }
 
+    fun setLiveRewindBufferSeconds(seconds: Int) {
+        ensureLoaded()
+        val value = seconds.takeIf { it in LiveRewindBufferSecondsOptions } ?: DefaultLiveRewindBufferSeconds
+        if (liveRewindBufferSeconds == value) return
+        liveRewindBufferSeconds = value
+        publish()
+        PlayerSettingsStorage.saveLiveRewindBufferSeconds(value)
+    }
+
     fun setNvidiaRtxHdrEnabled(enabled: Boolean) {
         ensureLoaded()
         if (nvidiaRtxHdrEnabled == enabled) return
@@ -1992,6 +2007,7 @@ object PlayerSettingsRepository {
             grainFilterEnabled = grainFilterEnabled,
             playerUiScale = playerUiScale,
             playerAutoHideMode = playerAutoHideMode,
+            liveRewindBufferSeconds = liveRewindBufferSeconds,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
             hlsMaxResolution = hlsMaxResolution,
             parallelConnectionsEnabled = parallelConnectionsEnabled,
@@ -2010,6 +2026,9 @@ object PlayerSettingsRepository {
 
 /** Allowed HLS max-resolution caps (variant height); 0 means best available. */
 val HlsMaxResolutionOptions: List<Int> = listOf(0, 2160, 1440, 1080, 720, 480, 360)
+
+const val DefaultLiveRewindBufferSeconds = 60
+val LiveRewindBufferSecondsOptions: List<Int> = listOf(0, 30, 60, 90, 120)
 
 const val ParallelConnectionCountDefault = 4
 val ParallelConnectionCountRange: IntRange = 2..16

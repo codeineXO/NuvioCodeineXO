@@ -180,6 +180,17 @@ data class PlayerControlPlaybackState(
     val isPlaying: Boolean = false,
     val isEnded: Boolean = false,
     val isLoading: Boolean = false,
+    /** A live stream: no length, only a rewind window behind the live edge. */
+    val isLive: Boolean = false,
+    val liveLabels: PlayerLiveLabels = PlayerLiveLabels(),
+)
+
+/** Localized texts of the live TV controls; grouped to keep PlayerControlsState under the JVM slot limit. */
+data class PlayerLiveLabels(
+    val live: String = "LIVE",
+    val goToLive: String = "Go to live",
+    val reconnecting: String = "Reconnecting…",
+    val streamLost: String = "The live stream stopped and could not be reconnected.",
 )
 
 data class PlayerChapterControls(

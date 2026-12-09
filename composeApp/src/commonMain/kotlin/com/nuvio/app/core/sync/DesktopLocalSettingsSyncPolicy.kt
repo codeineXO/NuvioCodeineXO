@@ -109,6 +109,7 @@ internal fun playerSettingsSyncState(state: PlayerSettingsUiState, desktop: Bool
         eyeFilterOpacity = 0.35f,
         grainFilterEnabled = false,
         playerAutoHideMode = PlayerAutoHideMode.Default,
+        liveRewindBufferSeconds = com.nuvio.app.features.player.DefaultLiveRewindBufferSeconds,
         subtitleStyle = state.subtitleStyle.copy(
             fontName = SubtitleStyleState.DEFAULT.fontName,
             outlineEffect = SubtitleStyleState.DEFAULT.outlineEffect,

@@ -49,6 +49,7 @@
     <string name="player_shortcut_speed_up">Increase speed</string>
     <string name="player_shortcut_speed_reset">Normal speed</string>
     <string name="player_shortcut_next_episode">Next episode</string>
+    <string name="player_shortcut_go_to_live">Go to live (live TV)</string>
     <string name="player_shortcut_cycle_subtitles">Next subtitle track</string>
     <string name="player_shortcut_cycle_audio">Next audio track</string>
     <string name="player_shortcut_toggle_subtitles">Subtitles on / off</string>

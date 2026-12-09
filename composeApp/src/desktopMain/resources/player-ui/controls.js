@@ -855,7 +855,95 @@ const NIGHT_MODE_FALLBACK_LABELS = ["Off", "Light", "Medium", "Strong"];
 const nightModeLevelLabel = index =>
   (state.audioNightModeLabels && state.audioNightModeLabels[index]) || NIGHT_MODE_FALLBACK_LABELS[index];
 
+// Live TV. The host marks a live playback (state.isLive) and the rewind window (state.liveRewindMs); native updates
+// carry only the absolute position and the buffered edge. The live timeline maps them onto a seekbar that spans the
+// rewind window and ends at the live point, so the rest of the controls keep working in its coordinates. send()
+// maps seek targets back to absolute time.
+const LIVE_EDGE_TOLERANCE_MS = 1500;
+// The live point sits this far behind the buffered edge: the largest lead seen while at live over this period.
+const LIVE_LEAD_SAMPLE_MS = 15000;
+const LIVE_LEAD_JUMP_MS = 4000;
+const LIVE_ABSOLUTE_SEEK_COMMANDS = new Set([
+  "scrubChange", "scrubFinish", "keyboardFineSeekBack", "keyboardFineSeekForward",
+]);
+const liveTimeline = {
+  token: null,
+  minPositionMs: null,
+  leadMs: null,
+  leadSamples: [],
+  startMs: 0,
+  liveMs: 0,
+  behindMs: 0,
+};
+
+const isLiveMode = () => Boolean(state.isLive);
+const liveRewindMs = () => Math.max(0, Number(state.liveRewindMs) || 0);
+
+const resetLiveTimeline = () => {
+  liveTimeline.minPositionMs = null;
+  liveTimeline.leadMs = null;
+  liveTimeline.leadSamples = [];
+  liveTimeline.startMs = 0;
+  liveTimeline.liveMs = 0;
+  liveTimeline.behindMs = 0;
+};
+
+// Returns the seekbar's view of an absolute native reading: the window's length, and the position and buffered
+// point inside it.
+const updateLiveTimeline = (positionMs, bufferedMs, isPlaying, isLoading) => {
+  const token = String(state.liveSessionToken ?? "");
+  if (token !== liveTimeline.token) {
+    resetLiveTimeline();
+    liveTimeline.token = token;
+  }
+  // A reload restarts the stream's clock.
+  if (liveTimeline.minPositionMs !== null && positionMs + 10000 < liveTimeline.minPositionMs) resetLiveTimeline();
+  const edgeMs = Math.max(positionMs, Number(bufferedMs) || 0);
+  if (!isLoading) {
+    liveTimeline.minPositionMs = liveTimeline.minPositionMs === null
+      ? positionMs
+      : Math.min(liveTimeline.minPositionMs, positionMs);
+  }
+  const now = Date.now();
+  const leadMs = edgeMs - positionMs;
+  // Sample only while at live; a sudden jump is a seek landing, not the stream's own lead.
+  if (isPlaying && !isLoading && liveTimeline.behindMs === 0 &&
+      (liveTimeline.leadMs === null || leadMs <= liveTimeline.leadMs + LIVE_LEAD_JUMP_MS)) {
+    liveTimeline.leadSamples.push({ at: now, leadMs });
+  }
+  const recent = liveTimeline.leadSamples.filter(sample => now - sample.at <= LIVE_LEAD_SAMPLE_MS);
+  if (recent.length) {
+    liveTimeline.leadSamples = recent;
+    liveTimeline.leadMs = Math.max(...recent.map(sample => sample.leadMs));
+  }
+  const liveMs = Math.max(positionMs, edgeMs - (liveTimeline.leadMs ?? leadMs));
+  const behindMs = liveMs - positionMs;
+  liveTimeline.behindMs = behindMs < LIVE_EDGE_TOLERANCE_MS ? 0 : behindMs;
+  const floorMs = liveTimeline.minPositionMs ?? positionMs;
+  liveTimeline.startMs = Math.min(positionMs, Math.max(floorMs, liveMs - liveRewindMs()));
+  liveTimeline.liveMs = liveMs;
+  const windowMs = liveMs - liveTimeline.startMs;
+  return { durationMs: windowMs, positionMs: positionMs - liveTimeline.startMs, bufferedMs: windowMs };
+};
+
+const formatLiveBehind = behindMs => `-${formatTime(behindMs)}`;
+
+// Seekbar times while live read as the distance behind the live point.
+const formatSeekTimeLabel = positionMs => isLiveMode()
+  ? formatLiveBehind(Math.max(0, (Number(state.durationMs) || 0) - positionMs))
+  : formatTime(positionMs);
+
+const goToLive = () => {
+  if (!isLiveMode()) return;
+  noteChromeActivity(true);
+  // Already absolute: goToLive is not one of the mapped seek commands.
+  send("goToLive", Math.round(liveTimeline.liveMs));
+};
+
 const send = (type, value = 0) => {
+  if (isLiveMode() && LIVE_ABSOLUTE_SEEK_COMMANDS.has(type)) {
+    value = Math.round(Number(value) + liveTimeline.startMs);
+  }
   if (activeModal === "subtitles" && state.secondarySubtitleMenu &&
       (/^subtitle(?:AutoSync|Delay|Font|Outline|Bold|BottomOffset|Text|Background|StyleReset)/.test(type) ||
        ["selectBuiltInSubtitleTrack", "selectAddonSubtitle", "importSubtitle"].includes(type))) {
@@ -1240,6 +1328,7 @@ const formatWallClock = () => {
 };
 
 const computeEndsAt = () => {
+  if (isLiveMode()) return '';
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
   const positionMs = Math.max(0, Number(state.positionMs) || 0);
   if (durationMs <= 0) return '';
@@ -1691,6 +1780,39 @@ if (codeineSeekContainer && window.ResizeObserver) {
   }).observe(codeineSeekContainer);
 }
 
+const liveChip = document.getElementById("liveChip");
+const codeineLiveChip = document.getElementById("codeineLiveChip");
+
+// Live: the LIVE chip (which also jumps back to live) instead of position / length.
+// Returns false when not live, leaving the regular labels to setProgress.
+const renderLiveTime = (timePositionMs, durationMs) => {
+  const live = isLiveMode();
+  root.classList.toggle("live-mode", live);
+  root.classList.toggle("live-no-rewind", live && liveRewindMs() <= 0);
+  for (const chip of [liveChip, codeineLiveChip]) {
+    if (!chip) continue;
+    if (chip.hidden === live) chip.hidden = !live;
+  }
+  if (!live) return false;
+  const behindMs = isScrubbing || frozenSeekTimePositionMs !== null
+    ? Math.max(0, durationMs - timePositionMs)
+    : liveTimeline.behindMs;
+  const atLive = behindMs < LIVE_EDGE_TOLERANCE_MS;
+  const liveLabel = state.liveLabel || "LIVE";
+  const goToLiveLabel = state.goToLiveLabel || "Go to live";
+  for (const chip of [liveChip, codeineLiveChip]) {
+    if (!chip) continue;
+    chip.classList.toggle("behind", !atLive);
+    setTextContent(chip.querySelector(".live-chip-label"), liveLabel);
+    setTextContent(chip.querySelector(".live-chip-behind"), atLive ? "" : formatLiveBehind(behindMs));
+    setAttr(chip, "aria-label", atLive ? liveLabel : `${liveLabel} ${formatLiveBehind(behindMs)}. ${goToLiveLabel}`);
+    setAttr(chip, "data-tooltip", goToLiveLabel);
+  }
+  // The bar's time labels are hidden while live; the chip carries the distance behind.
+  seek.setAttribute("aria-valuetext", atLive ? liveLabel : formatLiveBehind(behindMs));
+  return true;
+};
+
 const setProgress = (positionMs, durationMs, bufferedPositionMs = state.bufferedPositionMs) => {
   const timePositionMs = frozenSeekTimePositionMs ?? positionMs;
   renderedTimePositionMs = timePositionMs;
@@ -1713,6 +1835,10 @@ const setProgress = (positionMs, durationMs, bufferedPositionMs = state.buffered
     codeineSeekContainer.style.setProperty("--buffered", `${bufferedPercent}%`);
   }
   seek.style.setProperty("--bufferProgress", `${bufferedPercent}%`);
+  if (renderLiveTime(timePositionMs, durationMs)) {
+    syncVolumeControl();
+    return;
+  }
   setTextContent(positionLabel, formatTime(timePositionMs));
   setTextContent(durationLabel, formatTime(durationMs));
   if (timeLabel) {
@@ -1871,7 +1997,8 @@ const syncPauseMetadataTimer = showOpening => {
     state.pauseOverlayEnabled &&
     !state.isPlaying &&
     !state.isEnded &&
-    durationMs > 0 &&
+    // A live stream has no length; with rewinding off its window is empty too.
+    (durationMs > 0 || isLiveMode()) &&
     !showOpening,
   );
   const key = eligible ? `${state.title || ""}:${state.episodeText || state.pauseOverlayEpisodeInfo || ""}` : "";
@@ -5692,7 +5819,7 @@ const defaultShortcutBindings = {
   "Comma": "frameBack", "Period": "frameForward",
   "ArrowUp": "volumeUp", "ArrowDown": "volumeDown", "KeyM": "mute",
   "Shift+Comma": "speedDown", "Shift+Period": "speedUp", "Slash": "speedReset",
-  "KeyN": "nextEpisode", "KeyB": "cycleSubtitles", "Shift+KeyB": "cycleAudio", "KeyV": "toggleSubtitles",
+  "KeyN": "nextEpisode", "End": "goToLive", "KeyB": "cycleSubtitles", "Shift+KeyB": "cycleAudio", "KeyV": "toggleSubtitles",
   "KeyG": "subtitleDelayDown", "KeyH": "subtitleDelayUp", "KeyO": "subtitleOpacity",
   "KeyA": "audioPanel", "KeyS": "subtitlesPanel", "Backquote": "speedPanel", "KeyD": "qualityPanel",
   "KeyE": "episodesPanel", "KeyQ": "sourcesPanel", "KeyC": "chaptersPanel", "KeyU": "shadersPanel",
@@ -5756,6 +5883,7 @@ const shortcutTooltipTargets = {
   codeineAudioButton: "audioPanel",
   codeineShadersButton: "shadersPanel",
   codeineFullscreenButton: "fullscreen",
+  codeineLiveChip: "goToLive",
   // Official UI
   toggle: "togglePlay",
   nextEpisodeButton: "nextEpisode",
@@ -5775,6 +5903,7 @@ const shortcutTooltipTargets = {
   miniPlayerButton: "miniPlayer",
   pipButton: "pictureInPicture",
   fullscreenButton: "fullscreen",
+  liveChip: "goToLive",
 };
 const shortcutMenuTargets = {
   codeineSpeedButton: "speedPanel",
@@ -6456,6 +6585,10 @@ document.querySelectorAll("[data-command]").forEach(button => {
       togglePlayerFullscreen();
       return;
     }
+    if (command === "goToLive") {
+      goToLive();
+      return;
+    }
     showCommandToast(command);
     send(command, 0);
   });
@@ -7008,7 +7141,7 @@ function refreshSeekHover() {
     const chapters = Array.isArray(state.chapters) ? state.chapters : [];
     const chapterIndex = currentChapterIndex(chapters, mousePositionMs);
     setText(seekChapterLabel, chapterIndex >= 0 ? chapters[chapterIndex].title : "");
-    seekPreviewPill.textContent = formatTime(mousePositionMs);
+    seekPreviewPill.textContent = formatSeekTimeLabel(mousePositionMs);
   }
   updateChapterSegmentHover(showFeedback ? mousePositionMs : null);
   seekFeedback.classList.toggle("visible", showFeedback);
@@ -7899,6 +8032,7 @@ document.querySelectorAll(".stats-section-header").forEach(header => {
 });
 
 timeLabel.addEventListener("click", () => {
+  if (isLiveMode()) return;
   noteChromeActivity();
   timeLabelShowRemaining = !timeLabelShowRemaining;
   codeineShowRemaining = timeLabelShowRemaining;
@@ -7908,6 +8042,7 @@ timeLabel.addEventListener("click", () => {
 
 const toggleCodeineTimeRemaining = event => {
   if (event) event.stopPropagation();
+  if (isLiveMode()) return;
   noteChromeActivity();
   codeineShowRemaining = !codeineShowRemaining;
   timeLabelShowRemaining = codeineShowRemaining;
@@ -7929,8 +8064,8 @@ if (codeinePosition) {
 window.playerUpdate = update => {
   const isFirstUpdate = !hasReceivedNativePlaybackUpdate;
   hasReceivedNativePlaybackUpdate = true;
-  const durationMs = Math.round((Number(update.duration) || 0) * 1000);
-  const positionMs = Math.round((Number(update.position) || 0) * 1000);
+  let durationMs = Math.round((Number(update.duration) || 0) * 1000);
+  let positionMs = Math.round((Number(update.position) || 0) * 1000);
   const reportedVolumeLevel = Number(update.volumeLevel);
   const volumeLevel = Number.isFinite(reportedVolumeLevel)
     ? clampVolumeLevel(reportedVolumeLevel)
@@ -7943,6 +8078,14 @@ window.playerUpdate = update => {
     : state.bufferedPositionMs;
   if (durationMs > 2000 && (bufferedPositionMs >= durationMs - 2000 || positionMs >= durationMs - 1500)) {
     bufferedPositionMs = durationMs;
+  }
+  if (isLiveMode()) {
+    // Without a native buffered reading the previous one is already in window coordinates; skip it.
+    const absoluteBufferedMs = Number.isFinite(reportedBufferedMs) ? bufferedPositionMs : positionMs;
+    const view = updateLiveTimeline(positionMs, absoluteBufferedMs, !update.paused, Boolean(update.loading || update.isLoading));
+    durationMs = view.durationMs;
+    positionMs = view.positionMs;
+    bufferedPositionMs = view.bufferedMs;
   }
   const audioTracks = effectiveAudioTracks(update.audioTracks);
   const subtitleTracks = normalizeTracks(update.subtitleTracks);
@@ -8865,6 +9008,12 @@ const runShortcutAction = (action, event) => {
     case "seekForwardFine":
       focusShortcutRoot();
       fineSeek(action === "seekForwardFine");
+      return true;
+    case "goToLive":
+      // Only on live TV; otherwise the key is left alone.
+      if (!isLiveMode()) return false;
+      focusShortcutRoot();
+      goToLive();
       return true;
     case "volumeUp":
     case "volumeDown":

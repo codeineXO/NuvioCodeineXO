@@ -220,6 +220,10 @@ internal class PlayerScreenRuntime(
     var layoutSize by mutableStateOf(IntSize.Zero)
     var playbackSnapshot by mutableStateOf(PlayerPlaybackSnapshot())
     var playbackSnapshotKey by mutableStateOf<PlaybackKey?>(null)
+    /** The engine's live verdict for one playback; see [isLivePlayback]. */
+    var liveEngineVerdict by mutableStateOf<Pair<PlaybackKey, Boolean>?>(null)
+    /** The verdict came from the engine itself (manifest or growing length), not from a missing length. */
+    var liveEngineVerdictSettled = false
     var playerController by mutableStateOf<PlayerEngineController?>(null)
     var playerLifecycleController by mutableStateOf<PlayerEngineController?>(null)
     val playerReleaseSurfaceRetention = PlayerReleaseSurfaceRetention()

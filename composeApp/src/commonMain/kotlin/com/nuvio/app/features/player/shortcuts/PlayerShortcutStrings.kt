@@ -29,6 +29,7 @@ val PlayerShortcutAction.titleRes: StringResource
         PlayerShortcutAction.SpeedUp -> Res.string.player_shortcut_speed_up
         PlayerShortcutAction.SpeedReset -> Res.string.player_shortcut_speed_reset
         PlayerShortcutAction.NextEpisode -> Res.string.player_shortcut_next_episode
+        PlayerShortcutAction.GoToLive -> Res.string.player_shortcut_go_to_live
         PlayerShortcutAction.CycleSubtitles -> Res.string.player_shortcut_cycle_subtitles
         PlayerShortcutAction.CycleAudio ->Res.string.player_shortcut_cycle_audio
         PlayerShortcutAction.ToggleSubtitles -> Res.string.player_shortcut_toggle_subtitles
