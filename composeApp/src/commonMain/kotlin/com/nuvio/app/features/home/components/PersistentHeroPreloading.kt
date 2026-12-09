@@ -23,12 +23,24 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class PersistentHeroTarget(val item: MetaPreview, val row: Any? = null, val index: Int? = null)
+internal data class PersistentHeroTarget(
+    val item: MetaPreview,
+    val row: Any? = null,
+    val index: Int? = null,
+    /** The poster-navigation page the target was selected on, used to read its shelves' scroll positions. */
+    val navigationPage: String? = null,
+)
 
+/**
+ * Titles worth warming next: the horizontal neighbours in the direction of travel first, then the titles
+ * keyboard navigation would land on in the rows above and below. [firstVisibleIndex] reports a shelf's
+ * first visible poster, so the vertical guess keeps the same on-screen column.
+ */
 internal fun persistentHeroNeighbors(
     rows: Map<Any, List<MetaPreview>>,
     current: PersistentHeroTarget,
     previous: PersistentHeroTarget?,
+    firstVisibleIndex: (Any) -> Int? = { null },
 ): List<MetaPreview> {
     val key = current.item.stableKey()
     val rowKey = current.row?.takeIf { it in rows } ?: previous?.row?.takeIf { row ->
@@ -45,7 +57,14 @@ internal fun persistentHeroNeighbors(
             ?: row.indexOfFirst { it.stableKey() == target.item.stableKey() }
     }
     val step = if (previousIndex != null && previousIndex > index) -1 else 1
-    return listOfNotNull(row.getOrNull(index + step), row.getOrNull(index - step))
+    val keys = rows.keys.toList()
+    val rowPosition = keys.indexOf(rowKey)
+    val column = (index - (firstVisibleIndex(rowKey!!) ?: 0)).coerceAtLeast(0)
+    val vertical = listOfNotNull(keys.getOrNull(rowPosition + 1), keys.getOrNull(rowPosition - 1)).mapNotNull { other ->
+        val items = rows[other].orEmpty()
+        if (items.isEmpty()) null else items[((firstVisibleIndex(other) ?: 0) + column).coerceIn(0, items.lastIndex)]
+    }
+    return (listOfNotNull(row.getOrNull(index + step), row.getOrNull(index - step)) + vertical)
         .filter { it.stableKey() != key }
         .distinctBy { it.stableKey() }
 }
@@ -87,11 +106,26 @@ internal class PersistentHeroLoader(
     scope: CoroutineScope,
     private val context: PlatformContext,
     private val imageLoader: ImageLoader,
-    private val width: Int,
-    private val height: Int,
+    width: Int,
+    height: Int,
     private val logoHeight: Int,
     private val ratingSettings: MdbListSettings?,
 ) {
+    // Decode sizes are rounded up to fixed steps, so resizing the window keeps the loader and its cache;
+    // artwork is keyed by size, so only a step change loads new copies.
+    private var width = persistentHeroDecodeStep(width)
+    private var height = persistentHeroDecodeStep(height)
+
+    /** Returns true when the decode size moved to a new step. */
+    fun resize(width: Int, height: Int): Boolean {
+        val w = persistentHeroDecodeStep(width)
+        val h = persistentHeroDecodeStep(height)
+        if (w == this.width && h == this.height) return false
+        this.width = w
+        this.height = h
+        return true
+    }
+
     private data class ArtworkKey(val title: String, val url: String, val width: Int, val height: Int)
     data class Logo(val url: String, val painter: Painter)
 
@@ -178,3 +212,8 @@ internal class PersistentHeroLoader(
 }
 
 internal fun String?.nonBlank(): String? = this?.takeIf { it.isNotBlank() }
+
+private const val PersistentHeroDecodeStepPx = 256
+
+internal fun persistentHeroDecodeStep(px: Int): Int =
+    ((px.coerceAtLeast(1) + PersistentHeroDecodeStepPx - 1) / PersistentHeroDecodeStepPx) * PersistentHeroDecodeStepPx

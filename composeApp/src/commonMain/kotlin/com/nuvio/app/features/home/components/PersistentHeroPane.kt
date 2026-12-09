@@ -36,9 +36,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Text
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import com.nuvio.app.core.ui.RequestImmersiveChrome
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.nuvio.app.core.ui.UserActivity
+import com.nuvio.app.core.ui.balancedLogoSize
+import com.nuvio.app.core.ui.logoAspectRatioOrNull
+import com.nuvio.app.core.ui.titleLogoOrNull
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.xo_details_cinema_exit_hint
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.draw.clipToBounds
@@ -78,6 +94,7 @@ import com.nuvio.app.core.ui.fullscreenActionHorizontalInsetForWidth
 import com.nuvio.app.core.ui.nuvioVerticalMouseWheelScroll
 import com.nuvio.app.core.ui.navigationGlassSource
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.LocalRemoteNavigation
 import com.nuvio.app.core.ui.LocalPosterNavigationItem
 import com.nuvio.app.core.ui.collectIsRemoteHoveredAsState
 import com.nuvio.app.core.ui.isRemoteKeyboardNavigationActive
@@ -169,8 +186,16 @@ internal data class LoadedHero(
         get() = metadataReady || (!item.ageRating.isNullOrBlank() && !item.status.isNullOrBlank())
 }
 
+/** Whether the page has stepped aside for a playing trailer. */
+private class PersistentHeroChromeState {
+    var hidden by mutableStateOf(false)
+}
+
 private const val HeroContentGraceMs = 200L
 private const val HeroTransitionMs = 240
+private const val ResizeSettleMs = 300L
+/** Recently shown titles kept loaded beside the neighbours, so stepping back is instant. */
+private const val PersistentHeroRecentTitles = 5
 
 @Composable
 internal fun PersistentHeroPane(
@@ -253,7 +278,7 @@ internal fun PersistentHeroPane(
         LaunchedEffect(active, selection, RemoteAppBridge.heroPicks) {
             if (active) RemoteAppBridge.heroPicks.collect { pick ->
                 if (pick != null && RemoteAppBridge.consumeHeroPick(pick)) {
-                    selection.select(PersistentHeroTarget(pick.item, pick.row, pick.index))
+                    selection.select(PersistentHeroTarget(pick.item, pick.row, pick.index, navigationPage = "home"))
                 }
             }
         }
@@ -261,6 +286,24 @@ internal fun PersistentHeroPane(
 
     val currentRowAnchors by rememberUpdatedState(rowAnchors)
     val anchors = remember { { currentRowAnchors() } }
+    // While a trailer plays, the page steps aside after a moment without input; any key, mouse click or
+    // wheel turn anywhere in the window brings it back (mouse movement only shows the cursor).
+    val chrome = remember { PersistentHeroChromeState() }
+    var chromeHidden by chrome::hidden
+    // The sidebar, top bar and page action pills step aside too, and the cursor hides.
+    RequestImmersiveChrome(chromeHidden)
+    // While hidden, the key that brings the page back does only that, like leaving cinema mode.
+    DisposableEffect(chrome, chromeHidden) {
+        if (chromeHidden) UserActivity.dormantOwner = chrome
+        onDispose { if (UserActivity.dormantOwner === chrome) UserActivity.dormantOwner = null }
+    }
+    val lastInput = remember { arrayOf(TimeSource.Monotonic.markNow()) }
+    LaunchedEffect(Unit) {
+        UserActivity.events.collect {
+            lastInput[0] = TimeSource.Monotonic.markNow()
+            chromeHidden = false
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().nuvioVerticalMouseWheelScroll(rowScrollState, rowAnchors = anchors)) {
         var headerHeight by remember { mutableStateOf(0.dp) }
         val heroHeight = persistentHeroHeight(
@@ -279,19 +322,29 @@ internal fun PersistentHeroPane(
         val showMdbListRatings = mdbList.isActive && mdbList.showOnHero && mdbList.enabledProvidersInPriorityOrder().isNotEmpty()
         val request = selection.requested
         val scope = rememberCoroutineScope()
-        val loader = remember(selection, context, widthPx, heightPx, logoHeightPx) {
+        val loader = remember(selection, context, logoHeightPx) {
             PersistentHeroLoader(
                 scope, context, SingletonImageLoader.get(context), widthPx, heightPx, logoHeightPx,
                 mdbList.takeIf { showMdbListRatings },
             )
         }
+        // Resizing keeps the loader. Once the size has settled on a new decode step, the shown title's
+        // artwork reloads at it; dragging a window edge across several steps reloads once, not per step.
+        val decodeStep = persistentHeroDecodeStep(widthPx) to persistentHeroDecodeStep(heightPx)
+        var decodeSize by remember { mutableStateOf(decodeStep) }
+        LaunchedEffect(decodeStep) {
+            delay(ResizeSettleMs)
+            decodeSize = decodeStep
+        }
+        SideEffect { loader.resize(decodeSize.first, decodeSize.second) }
+        val recentTitles = remember(loader) { ArrayDeque<String>() }
         DisposableEffect(loader) { onDispose { loader.retain(emptySet()) } }
 
         LaunchedEffect(active, loader, request, initialPreview) {
             if (active && request == null && initialPreview != null) loader.preload(initialPreview)
         }
 
-        LaunchedEffect(active, selection, request, loader) {
+        LaunchedEffect(active, selection, request, loader, decodeSize) {
             if (!active || request == null) return@LaunchedEffect
             val preview = request.item
             val previous = selection.displayed?.takeIf { it.item.stableKey() == preview.stableKey() }
@@ -336,12 +389,25 @@ internal fun PersistentHeroPane(
             publish()
         }
 
+        val navigation = LocalRemoteNavigation.current
         val neighbors = remember(posterRows, selection.target) {
-            selection.target?.let { persistentHeroNeighbors(posterRows, it, selection.previous) }.orEmpty()
+            selection.target?.let { target ->
+                val shelves = target.navigationPage?.let { navigation?.posterPages?.get(it)?.shelves }
+                // Shelf positions are sampled once per selection, never observed.
+                Snapshot.withoutReadObservation {
+                    persistentHeroNeighbors(posterRows, target, selection.previous) { row ->
+                        shelves?.get(row)?.firstVisibleItemIndex
+                    }
+                }
+            }.orEmpty()
         }
         LaunchedEffect(active, loader, request, neighbors) {
             if (!active || request == null) return@LaunchedEffect
-            val keep = neighbors.mapTo(mutableSetOf(request.item.stableKey()), MetaPreview::stableKey)
+            val current = request.item.stableKey()
+            recentTitles.remove(current)
+            recentTitles.addFirst(current)
+            while (recentTitles.size > PersistentHeroRecentTitles) recentTitles.removeLast()
+            val keep = neighbors.mapTo(recentTitles.toMutableSet(), MetaPreview::stableKey)
             loader.retain(keep)
             delay(100)
             neighbors.forEach { item -> launch { loader.preload(item) } }
@@ -357,12 +423,32 @@ internal fun PersistentHeroPane(
         var trailerPlaying by remember { mutableStateOf(false) }
         // Only the settled title plays: one the selection has moved past never starts.
         val trailerItem = displayedHero?.item?.takeIf { it.stableKey() == request?.item?.stableKey() }
-        val trailerCanPlay = active && trailerAutoplay && ActionMenuCoordinator.active == null &&
-            !rowScrollState.isScrollInProgress
+        // Only a new selection ends a trailer: context menus and row changes that select nothing leave it playing.
+        val trailerCanPlay = active && trailerAutoplay
+        LaunchedEffect(trailerPlaying, active) {
+            chromeHidden = false
+            if (!trailerPlaying || !active) return@LaunchedEffect
+            lastInput[0] = TimeSource.Monotonic.markNow()
+            while (true) {
+                val idle = lastInput[0].elapsedNow().inWholeMilliseconds
+                if (idle >= TrailerChromeIdleMs) {
+                    chromeHidden = true
+                    delay(TrailerChromeIdlePollMs)
+                } else {
+                    delay(TrailerChromeIdleMs - idle)
+                }
+            }
+        }
+        val chromeAlpha by animateFloatAsState(
+            targetValue = if (chromeHidden) 0f else 1f,
+            animationSpec = tween(TrailerChromeFadeMs, easing = FastOutSlowInEasing),
+            label = "Persistent hero chrome alpha",
+        )
         PersistentHeroBackdropFrame(
             backdropModifier,
             kenBurns = true,
             trailerPlaying = trailerPlaying,
+            chromeAlpha = { chromeAlpha },
             trailer = {
                 if (trailerItem != null) {
                     key(trailerItem.stableKey()) {
@@ -388,7 +474,7 @@ internal fun PersistentHeroPane(
                 PersistentHeroBackdropImage(displayed?.backdrop)
             }
         }
-        Column(Modifier.fillMaxSize().padding(top = topInset)) {
+        Column(Modifier.fillMaxSize().graphicsLayer { alpha = chromeAlpha }.padding(top = topInset)) {
             if (header != null) {
                 Box(Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } }) { header() }
             }
@@ -462,6 +548,92 @@ internal fun PersistentHeroPane(
                 }
             }
         }
+        if (chromeHidden) PersistentHeroInputShield(Modifier.matchParentSize())
+        val idleHero = displayedHero
+        val idleTitleShown by remember { derivedStateOf { chromeAlpha < 1f } }
+        if (idleTitleShown && idleHero != null) {
+            PersistentHeroIdleTitle(
+                hero = idleHero,
+                alpha = { 1f - chromeAlpha },
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}
+
+/**
+ * Covers hidden page chrome so it can't be hovered, clicked or scrolled. It sits above the hidden
+ * elements, so they get no pointer events; the app-wide click listener sits above it and still sees the click.
+ */
+@Composable
+private fun PersistentHeroInputShield(modifier: Modifier) {
+    Box(
+        modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            }
+        },
+    )
+}
+
+/**
+ * The title and a hint while the page steps aside for a trailer. Laid out like the details page's
+ * cinema mode (EnhancedCinemaOverlay): bottom scrim, title bottom-left, hint bottom-right.
+ */
+@Composable
+private fun PersistentHeroIdleTitle(hero: LoadedHero, alpha: () -> Float, modifier: Modifier) {
+    Box(modifier.graphicsLayer { this.alpha = alpha() }) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(220.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
+        )
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = NuvioTokens.Space.s48, vertical = NuvioTokens.Space.s40),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Box(Modifier.weight(1f)) {
+                // Follows the title display setting, like the hero itself: text when logos are off.
+                val logo = titleLogoOrNull(hero.logo)
+                if (logo != null) {
+                    Image(
+                        painter = logo,
+                        contentDescription = hero.item.name,
+                        modifier = Modifier.balancedLogoSize(
+                            logo.logoAspectRatioOrNull(),
+                            maxWidth = 440.dp,
+                            maxHeight = 96.dp,
+                            verticalAlignment = Alignment.Bottom,
+                        ),
+                        alignment = Alignment.BottomStart,
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    Text(
+                        text = hero.item.name,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = NuvioTokens.Type.displayMd,
+                            lineHeight = NuvioTokens.LineHeight.displayMd,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = NuvioTokens.LetterSpacing.none,
+                        ),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(Res.string.xo_details_cinema_exit_hint),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.78f),
+            )
+        }
     }
 }
 
@@ -475,12 +647,18 @@ internal fun persistentHeroTrailerPillReserve(): Dp =
     }
 
 private const val TrailerCheckSettleMs = 300L
+private const val TrailerChromeIdleMs = 4_000L
+private const val TrailerChromeIdlePollMs = 250L
+private const val TrailerChromeFadeMs = 600
+/** Share of the side darkening kept while the hero text is hidden. */
+private const val TrailerChromeMinScrim = 0.3f
 private const val TrailerLookupLeadMs = 1_000L
 
 /**
  * Plays the settled hero title's trailer once it has stayed selected for [delaySeconds].
  * The lookup starts a second early so playback lands on time; a finished trailer fades back to the
- * backdrop and does not replay until the selection leaves the title and returns.
+ * backdrop and does not replay until the selection leaves the title and returns. A trailer stopped
+ * by the screen going inactive starts over, after the delay, when it becomes active again.
  */
 @Composable
 private fun PersistentHeroTrailerLayer(
@@ -601,6 +779,8 @@ internal fun PersistentHeroBackdropFrame(
     modifier: Modifier,
     kenBurns: Boolean = false,
     trailerPlaying: Boolean = false,
+    /** 1 while the hero text shows; toward 0 the side darkening lightens to a faint edge. */
+    chromeAlpha: () -> Float = { 1f },
     trailer: @Composable () -> Unit = {},
     artwork: @Composable () -> Unit,
 ) {
@@ -622,7 +802,9 @@ internal fun PersistentHeroBackdropFrame(
             Box(Modifier.matchParentSize().graphicsLayer { alpha = zoomAlpha }.kenBurns()) { artwork() }
         }
         Box(
-            Modifier.fillMaxSize().background(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = TrailerChromeMinScrim + (1f - TrailerChromeMinScrim) * chromeAlpha()
+            }.background(
                 Brush.horizontalGradient(
                     0f to Color.Black.copy(alpha = 0.72f),
                     0.55f to Color.Black.copy(alpha = 0.32f),
@@ -653,17 +835,20 @@ internal fun persistentHeroTarget(item: MetaPreview): Modifier {
     val menuOpen = ActionMenuCoordinator.active != null
     val position = LocalPosterNavigationItem.current
     val selectCurrent by rememberUpdatedState {
-        if (active && !menuOpen) select(PersistentHeroTarget(item, position?.row, position?.index))
+        if (active && !menuOpen) select(PersistentHeroTarget(item, position?.row, position?.index, position?.page))
     }
     LaunchedEffect(hovered, active, menuOpen) {
         if (!hovered || !active || menuOpen) return@LaunchedEffect
-        delay(140)
+        // The pointer must rest a moment, so sweeping across a row doesn't flip through titles; focus is instant.
+        delay(PersistentHeroHoverSettleMs)
         selectCurrent()
     }
     return Modifier
         .onFocusChanged { if (it.hasFocus) selectCurrent() }
         .hoverable(source, enabled = active && !keyboard)
 }
+
+private const val PersistentHeroHoverSettleMs = 250L
 
 private const val KenBurnsCycleMs = 24_000
 private const val KenBurnsTickMs = 66L

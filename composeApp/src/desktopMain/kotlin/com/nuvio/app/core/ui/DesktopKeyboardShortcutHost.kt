@@ -24,6 +24,34 @@ internal fun DesktopKeyboardShortcutHost() {
     val focusManagerState = rememberUpdatedState(focusManager)
 
     DisposableEffect(Unit) {
+        // Every key counts as user activity, whether or not a Compose node holds focus (a root
+        // onPreviewKeyEvent only sees keys headed for a focused node). Added before the Escape
+        // dispatcher so a dormant UI's waking key, Escape included, only wakes it.
+        var swallowedKeyCode: Int? = null
+        val activity = KeyEventDispatcher { event: KeyEvent ->
+            when (event.id) {
+                KeyEvent.KEY_PRESSED -> {
+                    val waking = UserActivity.dormantOwner != null
+                    UserActivity.signal()
+                    if (waking) {
+                        UserActivity.dormantOwner = null
+                        swallowedKeyCode = event.keyCode
+                    }
+                    // Repeats of a held waking key stay swallowed until it is released.
+                    waking || swallowedKeyCode == event.keyCode
+                }
+                KeyEvent.KEY_TYPED -> swallowedKeyCode != null
+                KeyEvent.KEY_RELEASED -> {
+                    val swallow = swallowedKeyCode == event.keyCode
+                    if (swallow) swallowedKeyCode = null
+                    swallow
+                }
+                else -> false
+            }
+        }
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(activity)
+        UserActivity.platformKeysReported = true
+
         var lastEscapeAtMs = 0L
         val dispatcher = KeyEventDispatcher { event: KeyEvent ->
             if (event.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
@@ -46,6 +74,9 @@ internal fun DesktopKeyboardShortcutHost() {
         focusManagerState.value.moveFocus(FocusDirection.Next)
 
         onDispose {
+            UserActivity.platformKeysReported = false
+            KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                .removeKeyEventDispatcher(activity)
             KeyboardFocusManager.getCurrentKeyboardFocusManager()
                 .removeKeyEventDispatcher(dispatcher)
         }

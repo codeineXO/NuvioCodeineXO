@@ -373,11 +373,12 @@ internal fun MainTabsDestination(
                 }
 
                 if (useDesktopTopBar) {
+                    com.nuvio.app.core.ui.ImmersiveChromeHost(Modifier.align(Alignment.TopCenter)) {
                     DesktopNavigationBar(
                         items = floatingNavigationItems,
                         navigationRoute = if (randomPickerSelected) com.nuvio.app.navigation.RandomPickerRoute
                             else com.nuvio.app.navigation.TabsRoute to selectedTab,
-                        modifier = Modifier.align(Alignment.TopCenter),
+                        modifier = Modifier,
                         contentPadding = PaddingValues(
                             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp,
                             bottom = 8.dp,
@@ -393,6 +394,7 @@ internal fun MainTabsDestination(
                         keepTransparentOnScroll = !randomPickerSelected &&
                             homeCatalogSettingsUiState.appInterface == AppInterface.PersistentHero,
                     )
+                    }
                 }
 
                 if (!isDesktop && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting != NavBarStyle.CLASSIC) {

@@ -1,6 +1,9 @@
 package com.nuvio.app
 
 import com.nuvio.app.core.ui.LocalFrostedGlassEnabled
+import com.nuvio.app.core.ui.reportUserActivity
+import com.nuvio.app.core.ui.ImmersiveChromeHost
+import com.nuvio.app.core.ui.immersiveChromeCursor
 import com.nuvio.app.core.ui.LocalSurfaceStyle
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -1619,6 +1622,8 @@ internal fun MainAppContent(
                 requireInitialContentFocus = currentRoute is StreamRoute,
                 modifier = Modifier
                     .fillMaxSize()
+                    .reportUserActivity()
+                    .immersiveChromeCursor()
                     .actionMenuInput()
                     .background(MaterialTheme.nuvio.colors.background)
                     .then(if (isDesktop) Modifier else Modifier.pointerInput(Unit) {
@@ -2364,6 +2369,7 @@ internal fun MainAppContent(
                     val currentNavRoute = currentRoute
                     val sidebarRouteKey = if (currentNavRoute is TabsRoute) rootFocusKey else (currentNavRoute ?: Unit)
                     CompositionLocalProvider(LocalRemoteRoute provides sidebarRouteKey) {
+                        ImmersiveChromeHost(Modifier.align(Alignment.CenterStart)) {
                         DesktopHoverSidebar(
                             selectedTab = selectedTab,
                             onTabSelected = ::handleRootTabClick,
@@ -2405,7 +2411,7 @@ internal fun MainAppContent(
                                     pop = { navController.popBackStack() },
                                 )
                             },
-                            modifier = Modifier.align(Alignment.CenterStart)
+                            modifier = Modifier
                                 .pointerInput(navBarStyleSetting) {
                                     awaitPointerEventScope {
                                         while (true) {
@@ -2420,6 +2426,7 @@ internal fun MainAppContent(
                                     }
                                 },
                         )
+                        }
                     }
                 }
                 }

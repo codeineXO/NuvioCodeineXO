@@ -119,6 +119,7 @@ import com.nuvio.app.features.home.components.AppInterfaceCycleButton
 import com.nuvio.app.features.home.components.HomeCatalogRail
 import com.nuvio.app.features.home.components.HomeCatalogRailEntry
 import com.nuvio.app.features.home.components.PersistentHeroPane
+import com.nuvio.app.core.ui.ImmersiveChromeHost
 import com.nuvio.app.features.home.components.persistentHeroHeight
 import com.nuvio.app.features.home.components.persistentHeroRowReserve
 import com.nuvio.app.features.home.components.persistentHeroTrailerPillReserve
@@ -975,9 +976,10 @@ fun HomeScreen(
             val railHeight = heroTopInset + persistentHeroHeight(maxHeight, heroTopInset, rowReserve = persistentHeroRowReserve()) -
                 statusBarTop - desktopActionTopPadding - desktopButtonSize - railGap * 2 -
                 (if (persistentHero) persistentHeroTrailerPillReserve() else 0.dp)
+            // The action pill and catalog rail step aside with the rest of the chrome while a hero trailer plays.
+            ImmersiveChromeHost(Modifier.align(Alignment.TopEnd)) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(
                         top = if (isDesktop) desktopActionTopPadding
@@ -1053,6 +1055,7 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
             }
         }
     }

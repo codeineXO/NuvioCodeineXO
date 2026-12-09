@@ -2426,6 +2426,9 @@ internal fun MetaDetailsScreen(
                         )
 
 
+                        // Sidebar, top bar and cursor step aside with the page; released as soon as cinema
+                        // mode ends, so they fade back with the page rather than after the overlay's exit.
+                        com.nuvio.app.core.ui.RequestImmersiveChrome(useEnhancedLayout && cinemaMode)
                         AnimatedVisibility(
                             visible = useEnhancedLayout && cinemaMode,
                             enter = fadeIn(tween(350)),

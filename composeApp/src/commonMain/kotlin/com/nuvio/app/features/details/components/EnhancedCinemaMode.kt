@@ -63,6 +63,8 @@ import com.nuvio.app.core.ui.navigationGlass
 import com.nuvio.app.core.ui.remoteNavigationModal
 import com.nuvio.app.core.ui.remoteNavigationTarget
 import com.nuvio.app.core.ui.titleLogoOrNull
+import com.nuvio.app.core.ui.UserActivity
+import androidx.compose.runtime.DisposableEffect
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.xo_details_cinema_exit_hint
 import nuvio.composeapp.generated.resources.xo_details_cinema_mode
@@ -122,6 +124,16 @@ internal fun EnhancedCinemaOverlay(
     val requester = remember { FocusRequester() }
     val currentOnExit by rememberUpdatedState(onExit)
     LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
+    // Leaving has one source: the app-wide signal (any key, click or wheel turn anywhere, including on the
+    // hidden sidebar). The handlers below only swallow input so it can't act on the page behind.
+    LaunchedEffect(Unit) { UserActivity.events.collect { currentOnExit() } }
+    // Dormant like the persistent hero's hidden page: the leaving key, Escape included, is swallowed
+    // ahead of every shortcut, so it only leaves and never also navigates back.
+    DisposableEffect(Unit) {
+        val owner = Any()
+        UserActivity.dormantOwner = owner
+        onDispose { if (UserActivity.dormantOwner === owner) UserActivity.dormantOwner = null }
+    }
     val logoUrl = titleLogoOrNull(logo?.takeIf { it.isNotBlank() })
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     Box(
@@ -129,28 +141,22 @@ internal fun EnhancedCinemaOverlay(
             .fillMaxSize()
             .remoteNavigationModal()
             .focusRequester(requester)
-            .onPreviewKeyEvent { event ->
-                // Leave on the press; swallow the matching release so it can't act on the page behind.
-                if (event.type == KeyEventType.KeyDown) onExit()
-                true
-            }
+            // Swallow every key, press and release, so none acts on the page behind.
+            .onPreviewKeyEvent { true }
             .focusable()
             .pointerInput(Unit) {
-                // The wheel leaves too, rather than scrolling the hidden page underneath.
+                // Consume the wheel rather than scrolling the hidden page underneath.
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        if (event.type == PointerEventType.Scroll) {
-                            event.changes.forEach { it.consume() }
-                            currentOnExit()
-                        }
+                        if (event.type == PointerEventType.Scroll) event.changes.forEach { it.consume() }
                     }
                 }
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onExit,
+                onClick = {},
             ),
     ) {
         Box(

@@ -1304,36 +1304,45 @@ private fun DesktopHeroContentBlock(
         }
 
         Spacer(modifier = Modifier.height(if (compact) 4.dp else NuvioTokens.Space.s12))
-        HomeHeroMetaRows(
-            item = item,
-            isTablet = true,
-            showImdbRating = showImdbRating,
-            showMdbListRatings = showMdbListRatings,
-            ratingsRowHeight = if (persistentDetailsClickModifier != null) {
-                with(LocalDensity.current) {
-                    maxOf(MaterialTheme.typography.titleSmall.lineHeight.toDp(), 24.dp) + 4.dp
+        val description = item.description?.takeIf { showDescription && it.isNotBlank() }
+        if (persistentDetailsClickModifier != null) {
+            val ratingsRowHeight = with(LocalDensity.current) {
+                maxOf(MaterialTheme.typography.titleSmall.lineHeight.toDp(), 24.dp) + 4.dp
+            }
+            // Details, ratings and badges can land after the title shows: fade them in, never swap.
+            AnimatedContent(
+                targetState = item to showMetadataBadge,
+                contentKey = { (shown, badge) -> shown.copy(logo = null, description = null) to badge },
+                transitionSpec = { fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2)) },
+                label = "Hero metadata",
+            ) { (shown, badge) ->
+                HomeHeroMetaRows(
+                    item = shown,
+                    isTablet = true,
+                    showImdbRating = showImdbRating,
+                    showMdbListRatings = showMdbListRatings,
+                    ratingsRowHeight = ratingsRowHeight,
+                    showMetadataBadge = badge,
+                )
+            }
+            AnimatedContent(
+                targetState = description,
+                transitionSpec = { fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2)) },
+                label = "Hero description",
+            ) { text ->
+                if (text != null) {
+                    Column { DesktopHeroDescription(text, compact, short, persistentDetailsClickModifier) }
                 }
-            } else null,
-            modifier = if (persistentDetailsClickModifier != null) Modifier.animateContentSize(tween(160)) else Modifier,
-            showMetadataBadge = showMetadataBadge,
-        )
-
-        item.description?.takeIf { showDescription && it.isNotBlank() }?.let { description ->
-            Spacer(modifier = Modifier.height(if (compact) NuvioTokens.Space.s4 else NuvioTokens.Space.s6))
-            Text(
-                text = description,
-                // 520dp matches the details/streams synopsis cap.
-                modifier = Modifier.fillMaxWidth(0.65f).widthIn(max = 520.dp).then(persistentDetailsClickModifier ?: Modifier),
-                textAlign = TextAlign.Justify,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = NuvioTokens.Type.bodyMd,
-                    lineHeight = NuvioTokens.LineHeight.bodyMd,
-                    letterSpacing = NuvioTokens.LetterSpacing.none,
-                ),
-                color = colorScheme.onSurface,
-                maxLines = desktopHeroDescriptionLines(compact, short),
-                overflow = TextOverflow.Ellipsis,
+            }
+        } else {
+            HomeHeroMetaRows(
+                item = item,
+                isTablet = true,
+                showImdbRating = showImdbRating,
+                showMdbListRatings = showMdbListRatings,
+                showMetadataBadge = showMetadataBadge,
             )
+            description?.let { DesktopHeroDescription(it, compact, short, null) }
         }
 
         if (onItemClick != null) {
@@ -1369,6 +1378,27 @@ private fun DesktopHeroContentBlock(
             }
         }
     }
+}
+
+private const val HeroLateDetailFadeMs = 220
+
+@Composable
+private fun DesktopHeroDescription(description: String, compact: Boolean, short: Boolean, clickModifier: Modifier?) {
+    Spacer(modifier = Modifier.height(if (compact) NuvioTokens.Space.s4 else NuvioTokens.Space.s6))
+    Text(
+        text = description,
+        // 520dp matches the details/streams synopsis cap.
+        modifier = Modifier.fillMaxWidth(0.65f).widthIn(max = 520.dp).then(clickModifier ?: Modifier),
+        textAlign = TextAlign.Justify,
+        style = MaterialTheme.typography.bodyMedium.copy(
+            fontSize = NuvioTokens.Type.bodyMd,
+            lineHeight = NuvioTokens.LineHeight.bodyMd,
+            letterSpacing = NuvioTokens.LetterSpacing.none,
+        ),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = desktopHeroDescriptionLines(compact, short),
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
