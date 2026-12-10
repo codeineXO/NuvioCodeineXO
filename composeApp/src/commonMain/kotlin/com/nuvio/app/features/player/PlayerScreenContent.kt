@@ -92,9 +92,10 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
     val runtime = remember(args.launchId) { PlayerScreenRuntime(args) }
     runtime.args = args
 
-    DisposableEffect(Unit) {
+    DisposableEffect(runtime) {
+        AppPresenceState.openPlayer(runtime)
         onDispose {
-            AppPresenceState.clearPlayer()
+            AppPresenceState.clearPlayer(runtime)
         }
     }
 

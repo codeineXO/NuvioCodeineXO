@@ -336,20 +336,7 @@ internal fun MetaDetailsScreen(
         ?: MetaDetailsRepository.peek(type, id)
 
     LaunchedEffect(displayedMeta?.name, displayedMeta?.poster, displayedMeta?.imdbId, displayedMeta?.id, id) {
-        val metaName = displayedMeta?.name
-        val metaPoster = displayedMeta?.poster
-        val metaImdbId = extractImdbId(id)
-            ?: extractImdbId(displayedMeta?.id)
-            ?: extractImdbId(displayedMeta?.imdbId)
-        if (!metaName.isNullOrBlank()) {
-            AppPresenceState.publish(
-                PresenceSnapshot.Details(
-                    title = metaName,
-                    posterUrl = metaPoster,
-                    imdbId = metaImdbId,
-                ),
-            )
-        }
+        detailsPresenceSnapshot(id, displayedMeta)?.let(AppPresenceState::publish)
     }
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
@@ -3030,6 +3017,26 @@ private fun areEpisodesWatchedForActions(
         episode = episode,
         watchedKeys = watchedKeys,
         progressByVideoId = progressByVideoId,
+    )
+}
+
+/**
+ * The details presence for a title. The navigation host and the details screen both publish it; one
+ * recipe means they publish equal snapshots, which the presence flow drops instead of re-sending.
+ * Uses the loaded meta when it has a name, else the route's title and poster.
+ */
+internal fun detailsPresenceSnapshot(
+    id: String,
+    meta: MetaDetails?,
+    fallbackTitle: String? = null,
+    fallbackPosterUrl: String? = null,
+): PresenceSnapshot.Details? {
+    val metaName = meta?.name?.takeIf { it.isNotBlank() }
+    val title = metaName ?: fallbackTitle?.takeIf { it.isNotBlank() } ?: return null
+    return PresenceSnapshot.Details(
+        title = title,
+        posterUrl = if (metaName != null) meta?.poster else fallbackPosterUrl,
+        imdbId = extractImdbId(id) ?: extractImdbId(meta?.id) ?: extractImdbId(meta?.imdbId),
     )
 }
 

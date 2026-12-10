@@ -126,6 +126,7 @@ import com.nuvio.app.features.cloud.providerPosterUrl
 import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.collection.CollectionSyncService
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.detailsPresenceSnapshot
 import com.nuvio.app.features.details.LocalPersistentHeroDetailsSource
 import com.nuvio.app.features.details.PersistentHeroDetailsSource
 import com.nuvio.app.features.details.toMetaPreview
@@ -680,13 +681,14 @@ internal fun MainAppContent(
                 AppPresenceState.publish(PresenceSnapshot.Tab(AppScreenTab.Home))
             }
             is DetailRoute -> {
-                val detailTitle = topRoute.title
-                val imdbId = extractImdbId(topRoute.id)
-                if (!detailTitle.isNullOrBlank()) {
-                    AppPresenceState.publish(PresenceSnapshot.Details(detailTitle, topRoute.posterUrl, imdbId))
-                } else {
-                    AppPresenceState.publish(PresenceSnapshot.Tab(presenceTab))
-                }
+                // Same recipe as the details screen, so a cached title publishes once, not twice.
+                val details = detailsPresenceSnapshot(
+                    id = topRoute.id,
+                    meta = MetaDetailsRepository.peek(topRoute.type, topRoute.id),
+                    fallbackTitle = topRoute.title,
+                    fallbackPosterUrl = topRoute.posterUrl,
+                )
+                AppPresenceState.publish(details ?: PresenceSnapshot.Tab(presenceTab))
             }
             is StreamRoute -> {
                 val launch = StreamLaunchStore.get(topRoute.launchId)

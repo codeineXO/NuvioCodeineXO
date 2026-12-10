@@ -26,6 +26,17 @@ import java.util.UUID
 
 private const val OpcodeHandshake = 0
 private const val OpcodeFrame = 1
+private const val OpcodeClose = 2
+private const val OpcodePing = 3
+private const val OpcodePong = 4
+private const val MaxFramesPerReply = 16
+
+internal enum class SetActivityResult {
+    Sent,
+    /** Discord answered with an error for this activity; the connection is still fine. */
+    Rejected,
+    Disconnected,
+}
 
 internal val discordIpcJson = Json {
     ignoreUnknownKeys = true
@@ -160,8 +171,8 @@ internal class DiscordIpcClient(private val clientId: String) {
         }
     }
 
-    suspend fun setActivity(activity: DiscordActivity?): Boolean = withContext(Dispatchers.IO) {
-        val currentPipe = pipe ?: return@withContext false
+    suspend fun setActivity(activity: DiscordActivity?): SetActivityResult = withContext(Dispatchers.IO) {
+        val currentPipe = pipe ?: return@withContext SetActivityResult.Disconnected
         try {
             val command = SetActivityCommand(
                 cmd = "SET_ACTIVITY",
@@ -170,22 +181,36 @@ internal class DiscordIpcClient(private val clientId: String) {
             )
             val encodedCommand = discordIpcJson.encodeToString(command)
             writeFrame(currentPipe, OpcodeFrame, encodedCommand)
-            val (responseOpcode, responsePayload) = readFrame(currentPipe)
-            val response = discordIpcJson.parseToJsonElement(responsePayload).jsonObject
-            val responseCommand = response["cmd"]?.jsonPrimitive?.contentOrNull
-            val responseEvent = response["evt"]?.jsonPrimitive?.contentOrNull
-            val responseNonce = response["nonce"]?.jsonPrimitive?.contentOrNull
-            check(responseOpcode == OpcodeFrame) { "unexpected Discord response opcode=$responseOpcode" }
-            check(responseCommand == "SET_ACTIVITY" && responseNonce == command.nonce) {
-                "unexpected Discord response cmd=$responseCommand evt=$responseEvent nonce=$responseNonce"
+            // Discord may send pings or other frames before the reply: answer or skip them.
+            repeat(MaxFramesPerReply) {
+                val (responseOpcode, responsePayload) = readFrame(currentPipe)
+                when (responseOpcode) {
+                    OpcodePing -> {
+                        writeFrame(currentPipe, OpcodePong, responsePayload)
+                        return@repeat
+                    }
+                    OpcodePong -> return@repeat
+                    OpcodeClose -> error("Discord closed the connection: $responsePayload")
+                    OpcodeFrame -> Unit
+                    else -> error("unexpected Discord response opcode=$responseOpcode")
+                }
+                val response = discordIpcJson.parseToJsonElement(responsePayload).jsonObject
+                val responseNonce = response["nonce"]?.jsonPrimitive?.contentOrNull
+                if (responseNonce != command.nonce) return@repeat
+                val responseEvent = response["evt"]?.jsonPrimitive?.contentOrNull
+                if (responseEvent == "ERROR") {
+                    log.w { "Discord rejected the activity: ${response["data"]}" }
+                    return@withContext SetActivityResult.Rejected
+                }
+                return@withContext SetActivityResult.Sent
             }
-            true
+            error("no Discord reply to SET_ACTIVITY after $MaxFramesPerReply frames")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log.d { "setActivity failed: ${e.message}" }
             disconnect()
-            false
+            SetActivityResult.Disconnected
         }
     }
 

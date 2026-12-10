@@ -32,6 +32,10 @@ import com.nuvio.app.core.ui.NuvioToastController
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlin.time.TimeSource
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
@@ -100,6 +104,8 @@ import org.jetbrains.compose.resources.stringResource
 private val playerControlsLog = Logger.withTag("PlayerControls")
 
 private const val AUDIO_DRM_ERROR_PREFIX = "[audio-drm] "
+/** A jump in the playback timer bigger than this (a seek) is re-sent to Discord. */
+private const val PRESENCE_SEEK_TOLERANCE_MS = 5_000L
 
 @Composable
 internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
@@ -169,6 +175,37 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }.value
     }
 
+    val isLiveForPresence = runtime.isLivePlayback
+    // Live: Discord counts up from when this playback began, since mpv's position is a spot in the
+    // stream's rewind buffer, not the time watched.
+    val liveWatchStart = remember(activePlaybackKey) { TimeSource.Monotonic.markNow() }
+    // Recorded: the moment playback would have started at position 0. Normal playback keeps it still;
+    // a seek (or a stall) moves it, and a move past the tolerance re-publishes the timer.
+    var presenceSeekGeneration by remember { mutableIntStateOf(0) }
+    // Keyed on the runtime: a stream switch inside the player must watch the new runtime's state.
+    LaunchedEffect(runtime) {
+        val clock = TimeSource.Monotonic.markNow()
+        var anchorMs: Long? = null
+        snapshotFlow {
+            val snapshot = playbackSnapshot
+            if (isLivePlayback || snapshot.isPaused || snapshot.isLoading || snapshot.isEnded) {
+                null
+            } else {
+                clock.elapsedNow().inWholeMilliseconds - snapshot.positionMs
+            }
+        }.collect { impliedStartMs ->
+            val anchor = anchorMs
+            when {
+                impliedStartMs == null -> anchorMs = null
+                anchor == null -> anchorMs = impliedStartMs
+                abs(impliedStartMs - anchor) > PRESENCE_SEEK_TOLERANCE_MS -> {
+                    anchorMs = impliedStartMs
+                    presenceSeekGeneration++
+                }
+            }
+        }
+    }
+
     LaunchedEffect(
         runtime.title,
         runtime.poster,
@@ -184,6 +221,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         playbackSnapshot.isLoading,
         resolvedImdbIdForPresence,
         resolvedEpisodeImdbIdForPresence,
+        // The engine settles live vs recorded seconds after loading ends; re-publish when it does.
+        isLiveForPresence,
+        playbackSnapshot.durationMs > 0L,
+        presenceSeekGeneration,
     ) {
         val episodeLabel = if (isEpisode) {
             val base = "S${seasonNumber}E${episodeNumber}"
@@ -191,7 +232,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         } else {
             null
         }
-        AppPresenceState.publish(
+        AppPresenceState.publishPlayer(
+            runtime,
             PresenceSnapshot.Player(
                 title = runtime.title,
                 episodeLabel = episodeLabel,
@@ -201,14 +243,18 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     temporarySeekPause = shouldPlay &&
                         (pausedForTimelineScrub || resumingAfterTimelineScrubForPresence),
                 ),
-                positionMs = playbackSnapshot.positionMs,
+                positionMs = if (isLiveForPresence) {
+                    liveWatchStart.elapsedNow().inWholeMilliseconds
+                } else {
+                    playbackSnapshot.positionMs
+                },
                 durationMs = playbackSnapshot.durationMs,
                 imdbId = resolvedImdbIdForPresence,
                 episodeImdbId = resolvedEpisodeImdbIdForPresence,
                 seasonNumber = seasonNumber,
                 episodeNumber = episodeNumber,
                 isSeries = runtime.isSeries,
-                isLive = runtime.isLivePlayback,
+                isLive = isLiveForPresence,
             ),
         )
     }

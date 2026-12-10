@@ -9,18 +9,45 @@ import com.nuvio.app.features.settings.DiscordRichPresenceRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private class DiscordDisconnected : Exception()
 
 private const val ReconnectDelayMs = 15_000L
+// After a dropped connection to a running Discord, try once more right away before backing off.
+private const val QuickReconnectDelayMs = 1_000L
+// A pause/seek flips several player flags over a few polls; send only the state they settle on.
+private const val CoalesceDelayMs = 300L
+// Discord accepts 5 SET_ACTIVITY calls per 20 s per client and holds back the rest, so stay under it.
+private const val RateLimitCount = 5
+private const val RateLimitWindowMs = 20_000L
+// Playback start times are recomputed from the clock on every update; drift below this is not a change.
+private const val TimestampToleranceSecs = 2L
+// How long turning presence off (or closing the app) waits for Discord to confirm the clear.
+private const val StopTimeoutMs = 1_500L
+
+/** Same presence apart from clock jitter in the timestamps. */
+internal fun DiscordActivity?.isEquivalentTo(other: DiscordActivity?): Boolean {
+    if (this == null || other == null) return this == other
+    if (copy(timestamps = null) != other.copy(timestamps = null)) return false
+    val a = timestamps
+    val b = other.timestamps
+    if (a == null || b == null) return a == b
+    return a.start.isNear(b.start) && a.end.isNear(b.end)
+}
+
+private fun Long?.isNear(other: Long?): Boolean =
+    if (this == null || other == null) this == other else kotlin.math.abs(this - other) <= TimestampToleranceSecs
 
 private data class SyncConfig(
     val snapshot: PresenceSnapshot?,
@@ -43,7 +70,10 @@ internal object DiscordPresenceManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = DiscordIpcClient(DiscordConfig.CLIENT_ID)
     private var syncJob: Job? = null
+    private var cleanupJob: Job? = null
+    @Volatile
     private var lastActivity: DiscordActivity? = null
+    private val sendTimes = ArrayDeque<Long>()
 
     fun start() {
         if (DiscordConfig.CLIENT_ID.isBlank()) return
@@ -60,8 +90,11 @@ internal object DiscordPresenceManager {
     }
 
     private suspend fun startSync() {
-        syncJob?.cancel()
+        syncJob?.cancelAndJoin()
+        // A stop that timed out may still be closing the old connection; don't let it close the new one.
+        cleanupJob?.join()
         syncJob = scope.launch {
+            var failedReconnects = 0
             while (isActive) {
                 val connected = client.connect()
                 if (connected) {
@@ -77,7 +110,7 @@ internal object DiscordPresenceManager {
                             SyncConfig(snapshot, mode, type, fullPoster, episodeSmallImage)
                         }.combine(DiscordRichPresenceRepository.episodeNameEnabled) { config, episodeName ->
                             config.copy(episodeName = episodeName)
-                        }.collect { config ->
+                        }.collectLatest { config ->
                             val activity = resolveDiscordActivity(
                                 config.snapshot,
                                 config.mode,
@@ -86,29 +119,61 @@ internal object DiscordPresenceManager {
                                 config.episodeSmallImage,
                                 config.episodeName,
                             )
-                            if (activity == lastActivity) return@collect
-                            if (client.setActivity(activity)) {
-                                lastActivity = activity
-                            } else {
-                                throw DiscordDisconnected()
+                            if (activity.isEquivalentTo(lastActivity)) return@collectLatest
+                            // A newer state cancels this one while it waits, so only the latest is sent.
+                            delay(CoalesceDelayMs)
+                            awaitRateLimitSlot()
+                            // Once written, let the reply be read so the pipe stays in step.
+                            val result = withContext(NonCancellable) {
+                                sendTimes.addLast(System.currentTimeMillis())
+                                client.setActivity(activity)
+                            }
+                            when (result) {
+                                SetActivityResult.Sent -> {
+                                    lastActivity = activity
+                                    failedReconnects = 0
+                                }
+                                // Discord refused this one; the next change is sent as usual.
+                                SetActivityResult.Rejected -> lastActivity = null
+                                SetActivityResult.Disconnected -> throw DiscordDisconnected()
                             }
                         }
                     } catch (e: DiscordDisconnected) {
                         log.d { "Discord IPC disconnected, retrying" }
                     }
                 }
-                delay(ReconnectDelayMs)
+                val retryDelay = if (connected && failedReconnects == 0) QuickReconnectDelayMs else ReconnectDelayMs
+                if (connected) failedReconnects++
+                delay(retryDelay)
             }
         }
     }
 
+    private suspend fun awaitRateLimitSlot() {
+        while (true) {
+            val now = System.currentTimeMillis()
+            while (sendTimes.isNotEmpty() && now - sendTimes.first() >= RateLimitWindowMs) sendTimes.removeFirst()
+            if (sendTimes.size < RateLimitCount) return
+            delay(sendTimes.first() + RateLimitWindowMs - now)
+        }
+    }
+
     private suspend fun stopSync() {
-        syncJob?.cancel()
+        val job = syncJob
         syncJob = null
-        if (lastActivity != null) client.setActivity(null)
-        delay(300L)
-        lastActivity = null
-        client.disconnect()
+        job?.cancel()
+        // Reads from Discord's pipe block and can't be interrupted, so do the goodbye in its own job
+        // and stop waiting for it after a while: a hung Discord must not hold up closing the app.
+        val cleanup = scope.launch {
+            job?.join()
+            if (lastActivity != null) client.setActivity(null)
+            lastActivity = null
+            client.disconnect()
+        }
+        cleanupJob = cleanup
+        if (withTimeoutOrNull(StopTimeoutMs) { cleanup.join() } == null) {
+            log.w { "Discord did not answer while clearing the presence; not waiting for it" }
+        }
     }
 }
 
@@ -117,7 +182,8 @@ private const val StatusDisplayTypeDetails = 2
 private const val ForkDownloadUrl = "https://github.com/codeineXO/NuvioCodeineXO"
 private const val DefaultAppIconUrl =
     "https://raw.githubusercontent.com/codeineXO/NuvioCodeineXO/main/composeApp/src/commonMain/composeResources/drawable/app_icon_original_transparent.png?v=2"
-private const val MaxPosterUrlLength = 400
+// Discord refuses the whole activity when large_image or small_image is longer than this.
+private const val MaxImageUrlLength = 256
 private const val ProxyContainWidth = 512
 private const val ProxyContainHeight = 512
 
@@ -167,41 +233,122 @@ private val DownloadButton = DiscordActivityButton(
     url = ForkDownloadUrl,
 )
 
-internal fun formatDiscordPosterAsset(url: String?, fullPosterEnabled: Boolean): String {
-    if (url.isNullOrBlank()) return DefaultAppIconUrl
-    if (!fullPosterEnabled) return url
-    val trimmed = url.trim()
-    if (trimmed.length > MaxPosterUrlLength) return trimmed
-    if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-        return trimmed
+internal fun formatDiscordPosterAsset(url: String?, fullPosterEnabled: Boolean): String =
+    discordPosterImage(url, fullPosterEnabled) ?: DefaultAppIconUrl
+
+/**
+ * The poster link to send, or null when none fits Discord's image limit (a longer one makes Discord
+ * refuse the whole presence). Full poster wraps it in the proxy that pads it to a square; when that
+ * gets too long the plain poster is used, which Discord crops but still shows.
+ */
+internal fun discordPosterImage(url: String?, fullPosterEnabled: Boolean): String? {
+    val trimmed = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (fullPosterEnabled && trimmed.startsWith("http", ignoreCase = true)) {
+        squarePosterProxyUrl(trimmed).fitsDiscordImage()?.let { return it }
     }
-    return runCatching {
-        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
-        "https://wsrv.nl/?url=$encoded&w=$ProxyContainWidth&h=$ProxyContainHeight&fit=contain&cbg=transparent&output=png"
-    }.getOrDefault(trimmed)
+    return trimmed.fitsDiscordImage()
+}
+
+/** An image link Discord accepts, or null. */
+internal fun String?.fitsDiscordImage(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it.length <= MaxImageUrlLength }
+
+// Only what would break the proxy's query is escaped: ':' '/' '?' '=' are legal inside a query value,
+// and escaping them (as URLEncoder does) made the link about a third longer.
+private fun squarePosterProxyUrl(posterUrl: String): String {
+    val escaped = buildString {
+        for (char in posterUrl) {
+            when {
+                char == '%' -> append("%25")
+                char == '&' -> append("%26")
+                char == '#' -> append("%23")
+                char == '+' -> append("%2B")
+                char == ' ' -> append("%20")
+                char.code > 0x7E || char.code < 0x21 ->
+                    char.toString().toByteArray(Charsets.UTF_8).forEach { append("%%%02X".format(it.toInt() and 0xFF)) }
+                else -> append(char)
+            }
+        }
+    }
+    return "https://wsrv.nl/?url=$escaped&w=$ProxyContainWidth&h=$ProxyContainHeight&fit=contain&cbg=transparent&output=png"
 }
 
 internal val sessionStartSecs = System.currentTimeMillis() / 1_000L
 
-// Shown when nothing has been published yet.
-internal fun createIdleActivity(activityType: DiscordActivityType = DiscordActivityType.WATCHING): DiscordActivity {
+// Discord refuses the whole activity when a text field is shorter than 2 or longer than 128 characters.
+private const val MinTextLength = 2
+private const val MaxTextLength = 128
+private const val TextPadding = '​'
+private val WhitespaceRun = Regex("\\s+")
+
+/** Fits text into Discord's limits: blank becomes null, long text ends in "…", 1-char text is padded. */
+internal fun String?.toDiscordText(): String? {
+    val text = this?.replace(WhitespaceRun, " ")?.trim()
+    if (text.isNullOrEmpty()) return null
+    val clipped = if (text.length <= MaxTextLength) {
+        text
+    } else {
+        var cut = MaxTextLength - 1
+        if (text[cut - 1].isHighSurrogate()) cut--
+        text.take(cut).trimEnd() + "…"
+    }
+    return clipped.padEnd(MinTextLength, TextPadding)
+}
+
+private fun DiscordActivity.sanitized(): DiscordActivity = copy(
+    name = name.toDiscordText() ?: AppActivityName,
+    details = details.toDiscordText(),
+    state = state.toDiscordText(),
+    assets = assets?.copy(
+        largeText = assets.largeText.toDiscordText(),
+        smallText = assets.smallText.toDiscordText(),
+    ),
+)
+
+/** Everything every presence shares; [mediaTitle] is shown as the activity name in Watching mode. */
+private fun buildActivity(
+    activityType: DiscordActivityType,
+    mediaTitle: String?,
+    details: String,
+    state: String?,
+    assets: DiscordActivityAssets,
+    detailsUrl: String? = null,
+    stateUrl: String? = null,
+    timestamps: DiscordActivityTimestamps? = DiscordActivityTimestamps(start = sessionStartSecs),
+): DiscordActivity {
     val isWatching = activityType == DiscordActivityType.WATCHING
     return DiscordActivity(
         type = if (isWatching) ActivityTypeWatching else ActivityTypeGame,
-        name = AppActivityName,
-        details = "Exploring NuvioCodeineXO",
-        state = "In Menus",
+        name = if (isWatching) mediaTitle?.takeIf { it.isNotBlank() } ?: AppActivityName else AppActivityName,
+        details = details,
+        detailsUrl = detailsUrl,
+        state = state,
+        stateUrl = stateUrl,
         statusDisplayType = StatusDisplayTypeDetails,
-        timestamps = DiscordActivityTimestamps(start = sessionStartSecs),
-        assets = DiscordActivityAssets(
-            largeImage = DefaultAppIconUrl,
-            largeText = AppActivityName,
-        ),
+        timestamps = timestamps,
+        assets = assets,
         buttons = listOf(DownloadButton),
-    )
+    ).sanitized()
 }
 
-internal val IdleActivity: DiscordActivity get() = createIdleActivity(DiscordActivityType.WATCHING)
+private fun appIconAssets(text: String = AppActivityName, url: String? = null) =
+    DiscordActivityAssets(largeImage = DefaultAppIconUrl, largeText = text, largeUrl = url)
+
+private fun posterAssets(posterUrl: String?, title: String, imdbUrl: String?, fullPosterEnabled: Boolean) =
+    DiscordActivityAssets(
+        largeImage = formatDiscordPosterAsset(posterUrl, fullPosterEnabled),
+        largeText = title,
+        largeUrl = imdbUrl,
+    )
+
+// Shown when nothing has been published yet.
+internal fun createIdleActivity(activityType: DiscordActivityType = DiscordActivityType.WATCHING): DiscordActivity =
+    buildActivity(
+        activityType = activityType,
+        mediaTitle = null,
+        details = "Exploring NuvioCodeineXO",
+        state = "In Menus",
+        assets = appIconAssets(),
+    )
 
 internal fun resolveDiscordActivity(
     snapshot: PresenceSnapshot?,
@@ -243,124 +390,99 @@ internal fun PresenceSnapshot.toDiscordActivity(
             com.nuvio.app.AppScreenTab.Settings -> "Tweaking NuvioCodeineXO" to "In Settings"
             else -> "Exploring NuvioCodeineXO" to "Exploring Content"
         }
-        val isWatching = activityType == DiscordActivityType.WATCHING
-        DiscordActivity(
-            type = if (isWatching) ActivityTypeWatching else ActivityTypeGame,
-            name = AppActivityName,
-            details = tabDetails,
-            state = tabState,
-            statusDisplayType = StatusDisplayTypeDetails,
-            timestamps = DiscordActivityTimestamps(start = sessionStartSecs),
-            assets = DiscordActivityAssets(
-                largeImage = DefaultAppIconUrl,
-                largeText = AppActivityName,
-            ),
-            buttons = listOf(DownloadButton),
-        )
+        buildActivity(activityType, mediaTitle = null, details = tabDetails, state = tabState, assets = appIconAssets())
     }
     is PresenceSnapshot.Details -> {
         val imdbUrl = buildImdbUrl(imdbId, title)
-        val isWatching = activityType == DiscordActivityType.WATCHING
-        DiscordActivity(
-            type = if (isWatching) ActivityTypeWatching else ActivityTypeGame,
-            name = if (isWatching) title.takeIf { it.isNotBlank() } ?: AppActivityName else AppActivityName,
+        buildActivity(
+            activityType = activityType,
+            mediaTitle = title,
             details = title,
             detailsUrl = imdbUrl,
             state = "Overview",
-            statusDisplayType = StatusDisplayTypeDetails,
-            timestamps = DiscordActivityTimestamps(start = sessionStartSecs),
-            assets = DiscordActivityAssets(
-                largeImage = formatDiscordPosterAsset(posterUrl, fullPosterEnabled),
-                largeText = title,
-                largeUrl = imdbUrl,
-            ),
-            buttons = listOf(DownloadButton),
+            assets = posterAssets(posterUrl, title, imdbUrl, fullPosterEnabled),
         )
     }
     is PresenceSnapshot.StreamSelection -> {
         val episode = episodeLabel?.takeIf { episodeNameEnabled }?.toDiscordEpisodeLabel()
         val imdbUrl = buildImdbUrl(imdbId, title)
-        val isWatching = activityType == DiscordActivityType.WATCHING
-        DiscordActivity(
-            type = if (isWatching) ActivityTypeWatching else ActivityTypeGame,
-            name = if (isWatching) title.takeIf { it.isNotBlank() } ?: AppActivityName else AppActivityName,
+        buildActivity(
+            activityType = activityType,
+            mediaTitle = title,
             details = title,
             detailsUrl = imdbUrl,
-            state = if (!episode.isNullOrBlank()) episode else "Selecting Stream",
-            statusDisplayType = StatusDisplayTypeDetails,
-            timestamps = DiscordActivityTimestamps(start = sessionStartSecs),
-            assets = DiscordActivityAssets(
-                largeImage = formatDiscordPosterAsset(posterUrl, fullPosterEnabled),
-                largeText = title,
-                largeUrl = imdbUrl,
-            ),
-            buttons = listOf(DownloadButton),
+            state = episode?.takeIf { it.isNotBlank() } ?: "Selecting Stream",
+            assets = posterAssets(posterUrl, title, imdbUrl, fullPosterEnabled),
         )
     }
-    is PresenceSnapshot.Player -> {
-        val isSeriesContent = isSeries || !episodeLabel.isNullOrBlank()
-        val episode = episodeLabel?.takeIf { episodeNameEnabled }?.toDiscordEpisodeLabel()
-        val playerState = if (isLive) {
-            if (isPlaying) "LIVE" else "LIVE • Paused"
-        } else if (isSeriesContent && episodeNameEnabled) {
-            val epName = episode ?: "Episode"
-            if (isPlaying) epName else "$epName • Paused"
-        } else {
-            if (isPlaying) "Watching" else "Paused"
-        }
-        val imdbUrl = buildImdbUrl(imdbId, title)
-        val episodeImdbUrl = if (isSeriesContent) {
-            buildEpisodeImdbUrl(
-                episodeImdbId = episodeImdbId,
-                seriesImdbId = imdbId,
-                seasonNumber = seasonNumber,
-                episodeLabel = episodeLabel,
-                title = title,
+    is PresenceSnapshot.Player -> toPlayerActivity(activityType, fullPosterEnabled, episodeSmallImageEnabled, episodeNameEnabled)
+}
+
+private fun PresenceSnapshot.Player.toPlayerActivity(
+    activityType: DiscordActivityType,
+    fullPosterEnabled: Boolean,
+    episodeSmallImageEnabled: Boolean,
+    episodeNameEnabled: Boolean,
+): DiscordActivity {
+    val isSeriesContent = isSeries || !episodeLabel.isNullOrBlank()
+    val episode = episodeLabel?.takeIf { episodeNameEnabled }?.toDiscordEpisodeLabel()
+    val playerState = if (isLive) {
+        if (isPlaying) "LIVE" else "LIVE • Paused"
+    } else if (isSeriesContent && episodeNameEnabled) {
+        val epName = episode ?: "Episode"
+        if (isPlaying) epName else "$epName • Paused"
+    } else {
+        if (isPlaying) "Watching" else "Paused"
+    }
+    // A live channel has no IMDb page; the title-search fallback would only link to unrelated results.
+    val imdbUrl = if (isLive) null else buildImdbUrl(imdbId, title)
+    val episodeImdbUrl = if (isLive) {
+        null
+    } else if (isSeriesContent) {
+        buildEpisodeImdbUrl(
+            episodeImdbId = episodeImdbId,
+            seriesImdbId = imdbId,
+            seasonNumber = seasonNumber,
+            episodeLabel = episodeLabel,
+            title = title,
+        )
+    } else {
+        imdbUrl
+    }
+    // Discord expects Unix timestamps in seconds. For live, positionMs is the time watched so far.
+    val startSecs = (System.currentTimeMillis() - positionMs) / 1_000L
+    // Links too long for Discord are dropped here (falling back to the app icon) instead of failing the update.
+    val episodeThumb = episodeThumbnailUrl.fitsDiscordImage()
+    val formattedPoster = discordPosterImage(posterUrl, fullPosterEnabled)
+    val assets = if (formattedPoster != null || episodeThumb != null) {
+        val hasSmallImage = episodeSmallImageEnabled && episodeThumb != null && formattedPoster != null
+        DiscordActivityAssets(
+            largeImage = formattedPoster ?: episodeThumb,
+            largeText = title,
+            largeUrl = imdbUrl,
+            smallImage = if (hasSmallImage) episodeThumb else null,
+            smallText = if (hasSmallImage) (episode ?: title) else null,
+            smallUrl = if (hasSmallImage) episodeImdbUrl else null,
+        )
+    } else {
+        appIconAssets(text = title, url = imdbUrl)
+    }
+    return buildActivity(
+        activityType = activityType,
+        mediaTitle = title,
+        details = title,
+        detailsUrl = imdbUrl,
+        state = playerState,
+        stateUrl = if (isSeriesContent && episodeNameEnabled) episodeImdbUrl else null,
+        // start + end -> Discord renders a progress bar with time remaining; start alone counts up.
+        timestamps = if (isPlaying) {
+            DiscordActivityTimestamps(
+                start = startSecs,
+                end = if (!isLive && durationMs > 0L) startSecs + durationMs / 1_000L else null,
             )
         } else {
-            imdbUrl
-        }
-        // Discord expects Unix timestamps in seconds, not milliseconds.
-        val startSecs = (System.currentTimeMillis() - positionMs) / 1_000L
-        val episodeThumb = episodeThumbnailUrl?.takeIf { it.isNotBlank() }
-        val poster = posterUrl?.takeIf { it.isNotBlank() }
-        val formattedPoster = poster?.let { formatDiscordPosterAsset(it, fullPosterEnabled) }
-        val isWatching = activityType == DiscordActivityType.WATCHING
-        DiscordActivity(
-            type = if (isWatching) ActivityTypeWatching else ActivityTypeGame,
-            name = if (isWatching) title.takeIf { it.isNotBlank() } ?: AppActivityName else AppActivityName,
-            details = title,
-            detailsUrl = imdbUrl,
-            state = playerState,
-            stateUrl = if (isSeriesContent && episodeNameEnabled) episodeImdbUrl else null,
-            statusDisplayType = StatusDisplayTypeDetails,
-            timestamps = if (isPlaying) {
-                // start + end -> Discord renders a live progress bar with time remaining.
-                DiscordActivityTimestamps(
-                    start = startSecs,
-                    end = if (!isLive && durationMs > 0L) startSecs + durationMs / 1_000L else null,
-                )
-            } else {
-                null
-            },
-            assets = if (formattedPoster != null || episodeThumb != null) {
-                val hasSmallImage = episodeSmallImageEnabled && episodeThumb != null && formattedPoster != null
-                DiscordActivityAssets(
-                    largeImage = formattedPoster ?: episodeThumb,
-                    largeText = title,
-                    largeUrl = imdbUrl,
-                    smallImage = if (hasSmallImage) episodeThumb else null,
-                    smallText = if (hasSmallImage) (episode ?: title) else null,
-                    smallUrl = if (hasSmallImage) episodeImdbUrl else null,
-                )
-            } else {
-                DiscordActivityAssets(
-                    largeImage = DefaultAppIconUrl,
-                    largeText = title,
-                    largeUrl = imdbUrl,
-                )
-            },
-            buttons = listOf(DownloadButton),
-        )
-    }
+            null
+        },
+        assets = assets,
+    )
 }
