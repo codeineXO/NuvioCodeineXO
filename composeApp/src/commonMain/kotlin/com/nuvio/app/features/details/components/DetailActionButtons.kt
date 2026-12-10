@@ -591,7 +591,6 @@ private fun EnhancedHeroActionButtons(
         onPlayLongClick()
     }
     val onPlayContext: (() -> Unit)? = onPlayLongClick?.takeIf { playEnabled }?.let { { openPlayMenu() } }
-    val hapticFeedback = LocalHapticFeedback.current
     val sub = playSubLabel?.takeIf { playEnabled && it.isNotBlank() }
 
     Row(
@@ -685,58 +684,73 @@ private fun EnhancedHeroActionButtons(
             }
         }
 
-        actions.forEach { action ->
-            val interactionSource = remember { MutableInteractionSource() }
-            val accent = MaterialTheme.nuvio.colors.accent
-            val onAction = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                action.onClick()
-            }
-            val onActionContext = action.onLongClick?.let { longClick ->
-                {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    longClick()
-                }
-            }
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(action.label) } },
-                state = rememberTooltipState(),
-                focusable = false,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(circleSize)
-                        .remoteNavigationTarget(
-                            shape = CircleShape,
-                            focusOutlineWidth = FocusRingWidth,
-                            focusOutlineOutset = FocusRingGap,
-                            onSelect = onAction,
-                            onContext = onActionContext,
-                        )
-                        .clip(CircleShape)
-                        .background(if (action.isActive) accent else HeroCircleFill)
-                        .border(1.dp, if (action.isActive) accent else HeroCircleBorder, CircleShape)
-                        .navigationGlassFeedback(interactionSource, CircleShape)
-                        .hoverable(interactionSource)
-                        .combinedClickable(
-                            interactionSource = interactionSource,
-                            indication = androidx.compose.foundation.LocalIndication.current,
-                            onClick = onAction,
-                            onLongClick = onActionContext,
-                            role = Role.Button,
-                        )
-                        .secondaryClick(action.onLongClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = action.icon,
-                        contentDescription = action.label,
-                        tint = if (action.isActive) detailActionContentColor(true) else Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+        actions.forEach { action -> DetailHeroCircleAction(action, circleSize) }
+    }
+}
+
+/** The enhanced hero's ringed glass circle for one secondary action; dims and ignores input when not [enabled]. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun DetailHeroCircleAction(
+    action: DetailSecondaryAction,
+    circleSize: Dp = 52.dp,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val accent = MaterialTheme.nuvio.colors.accent
+    val onAction = {
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        action.onClick()
+    }
+    val onActionContext = action.onLongClick?.takeIf { enabled }?.let { longClick ->
+        {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            longClick()
+        }
+    }
+    TooltipBox(
+        modifier = modifier,
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(action.label) } },
+        state = rememberTooltipState(),
+        focusable = false,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(circleSize)
+                // The focus stop survives while the action is disabled.
+                .remoteNavigationTarget(
+                    shape = CircleShape,
+                    focusOutlineWidth = FocusRingWidth,
+                    focusOutlineOutset = FocusRingGap,
+                    onSelect = onAction.takeIf { enabled },
+                    onContext = onActionContext,
+                )
+                .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
+                .clip(CircleShape)
+                .background(if (action.isActive) accent else HeroCircleFill)
+                .border(1.dp, if (action.isActive) accent else HeroCircleBorder, CircleShape)
+                .navigationGlassFeedback(interactionSource, CircleShape)
+                .hoverable(interactionSource, enabled = enabled)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    enabled = enabled,
+                    onClick = onAction,
+                    onLongClick = onActionContext,
+                    role = Role.Button,
+                )
+                .secondaryClick(action.onLongClick?.takeIf { enabled }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = action.label,
+                tint = if (action.isActive) detailActionContentColor(true) else Color.White,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

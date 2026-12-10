@@ -20,6 +20,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -54,6 +56,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.Extras
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.nuvio.app.core.ui.rememberTitleLogosEnabled
 import com.nuvio.app.core.ui.*
 import com.nuvio.app.features.home.MetaPreview
@@ -63,7 +66,9 @@ import com.nuvio.app.features.details.LocalPersistentHeroDetailsSource
 import com.nuvio.app.features.details.PersistentHeroDetails
 import com.nuvio.app.features.details.toMetaPreview
 import com.nuvio.app.features.details.components.ClickableRatingBadge
+import com.nuvio.app.features.details.components.DetailHeroCircleAction
 import com.nuvio.app.features.details.components.DetailHeroMetaBadge
+import com.nuvio.app.features.details.components.DetailSecondaryAction
 import com.nuvio.app.features.details.components.ImdbRatingSourceLabel
 import com.nuvio.app.features.details.components.ImdbYellow
 import com.nuvio.app.features.details.components.RatingsRow
@@ -72,10 +77,19 @@ import com.nuvio.app.features.details.components.desktopSeasonCountLabel
 import com.nuvio.app.features.details.components.formatImdbTitleUrl
 import com.nuvio.app.features.details.components.formatOneDecimal
 import com.nuvio.app.features.details.formatRuntimeForDisplay
+import com.nuvio.app.features.library.LibraryRepository
+import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
+import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
+import com.nuvio.app.features.library.executeTrackingMembershipOperation
+import com.nuvio.app.features.library.rememberIsInLibrary
+import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
+import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.core.i18n.localizedMediaStatusLabel
 import com.nuvio.app.features.player.MediaClassifier
 import com.nuvio.app.features.settings.SurfaceStyle
+import com.nuvio.app.features.tracking.TrackingMembershipApplyResult
+import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -658,6 +672,7 @@ private fun PickerResultScreen(
                             Text(pickerText(Res.string.picker_again))
                         }
                     }
+                    PickerLibraryButton(result, enabled = !state.picking)
                     PickerFeedback(state, modifier = Modifier.weight(1f), inline = true, contentColor = Color.White)
                 }
                 }
@@ -668,6 +683,60 @@ private fun PickerResultScreen(
         }
     }
     }
+}
+
+@Composable
+private fun PickerLibraryButton(result: PickerResult, enabled: Boolean) {
+    val meta = result.meta
+    val isSaved = rememberIsInLibrary(meta.id, meta.type)
+    val scope = rememberCoroutineScope()
+    val failedMessage = stringResource(Res.string.tracking_lists_update_failed)
+    var busy by remember(meta.id) { mutableStateOf(false) }
+    var pendingRemoval by remember { mutableStateOf<PendingTrackingMembershipRemoval?>(null) }
+    val canClick = enabled && !busy
+    val toggle = {
+        if (canClick) {
+            busy = true
+            val item = meta.toLibraryItem(savedAtEpochMs = 0L)
+            scope.launch {
+                val operation: suspend (Set<TrackingProviderId>) -> TrackingMembershipApplyResult = { confirmed ->
+                    LibraryRepository.toggleSaved(item = item, confirmedRemovalProviders = confirmed)
+                }
+                val onFailure: suspend (Throwable) -> Unit = { error -> NuvioToastController.show(error.message ?: failedMessage) }
+                executeTrackingMembershipOperation(
+                    operation = { operation(emptySet()) },
+                    onSuccess = { applied ->
+                        if (applied.requiresRemovalConfirmation) {
+                            pendingRemoval = PendingTrackingMembershipRemoval(
+                                itemTitle = item.name,
+                                confirmations = applied.requiredRemovalConfirmations,
+                                retry = operation,
+                                onApplied = ::showTrackingMembershipRewriteFeedback,
+                                onFailure = onFailure,
+                            )
+                        } else {
+                            showTrackingMembershipRewriteFeedback(applied)
+                        }
+                    },
+                    onFailure = onFailure,
+                )
+                busy = false
+            }
+        }
+    }
+    // Same ringed circle as the enhanced details hero; dims while a pick or save is running.
+    DetailHeroCircleAction(
+        action = DetailSecondaryAction(
+            label = stringResource(if (isSaved) Res.string.hero_remove_from_library else Res.string.hero_add_to_library),
+            icon = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+            isActive = isSaved,
+            onClick = { toggle() },
+        ),
+        circleSize = 40.dp,
+        modifier = Modifier.semantics { if (!canClick) disabled() }.testTag("shuffle_library"),
+        enabled = canClick,
+    )
+    TrackingMembershipRemovalConfirmationHost(pending = pendingRemoval, onPendingChange = { pendingRemoval = it })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
