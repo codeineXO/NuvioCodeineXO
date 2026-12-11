@@ -8,6 +8,7 @@ import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.configureSwingGlobalsForCompose
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import com.nuvio.app.core.memory.DesktopPeriodicGc
 import com.nuvio.app.core.ui.LocalRemotePlatformFocus
 import com.nuvio.app.core.ui.LocalRemoteHiddenPointerIcon
 import com.nuvio.app.core.ui.LocalRemoteCursorHidden
@@ -74,6 +75,7 @@ fun main(args: Array<String>) {
     DesktopDebugLog.install()
     // Before any JNA use: load jnidispatch from the app cache instead of %TEMP%.
     DesktopJnaBootstrap.configure()
+    DesktopPeriodicGc.start()
 
     // On Linux, initialize GTK BEFORE AWT/Compose/Skia to prevent GdkDisplayManager
     // type registration conflict (Skiko partially loads GDK without full GTK init).

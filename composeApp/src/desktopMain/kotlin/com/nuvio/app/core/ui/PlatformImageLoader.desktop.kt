@@ -36,7 +36,7 @@ import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toOkioPath
 
-private const val ImageMemoryCacheBytes = 256L * 1024 * 1024
+private const val ImageMemoryCacheBytes = 128L * 1024 * 1024
 private const val ImageDiskCacheBytes = 256L * 1024 * 1024
 
 /** Bound combined still/animated decode work so image arrivals cannot occupy every CPU worker. */

@@ -22,6 +22,7 @@ import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 import java.nio.ByteOrder
+import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
@@ -234,6 +235,27 @@ internal class NativeMpvSurfacePlayer(
     private fun playbackLoop(api: LibMpv, mpv: Pointer, renderContext: Pointer) {
         val renderer = SoftwareRenderer(api, renderContext)
         var buffers: Array<FrameBuffer>? = null
+        // Buffers replaced by a resize; one may still be on screen until a frame from the new pair is shown.
+        val replacedBuffers = ArrayList<FrameBuffer>()
+        try {
+            playbackLoopBody(api, mpv, renderContext, renderer, replacedBuffers) { buffers = it }
+        } finally {
+            // Frame pixels are native memory: without this every trailer's frames waited for a GC to be freed.
+            frontBuffer = null
+            buffers?.let { replacedBuffers += it }
+            releaseOnUiThread(replacedBuffers)
+        }
+    }
+
+    private fun playbackLoopBody(
+        api: LibMpv,
+        mpv: Pointer,
+        renderContext: Pointer,
+        renderer: SoftwareRenderer,
+        replacedBuffers: MutableList<FrameBuffer>,
+        onBuffers: (Array<FrameBuffer>) -> Unit,
+    ) {
+        var buffers: Array<FrameBuffer>? = null
         var backIndex = 0
         var appliedPaused = paused
         var appliedMuted = muted
@@ -288,7 +310,9 @@ internal class NativeMpvSurfacePlayer(
             }
             var forceRender = false
             if (width > 0 && height > 0 && (buffers == null || buffers[0].width != width || buffers[0].height != height)) {
+                buffers?.let { replacedBuffers += it }
                 buffers = arrayOf(allocateBuffer(width, height), allocateBuffer(width, height))
+                onBuffers(buffers)
                 backIndex = 0
                 forceRender = ready
             }
@@ -322,6 +346,11 @@ internal class NativeMpvSurfacePlayer(
                         if (!ready) boundsAtReveal = contentBoundsState.value
                         frontBuffer = target
                         frameCounter.intValue++
+                        // A frame from the current pair is up: nothing reads the replaced buffers any more.
+                        if (replacedBuffers.isNotEmpty()) {
+                            releaseOnUiThread(replacedBuffers.toList())
+                            replacedBuffers.clear()
+                        }
                     }
                     if (!ready && reveal) {
                         ready = true
@@ -341,6 +370,18 @@ internal class NativeMpvSurfacePlayer(
                     report("mpv surface ended", onEnded)
                 }
             }
+        }
+    }
+
+    /**
+     * Closes [buffers] on the UI thread, which is where Compose draws them: a draw in progress finishes first, and
+     * later draws no longer see them because [frontBuffer] has already moved on.
+     */
+    private fun releaseOnUiThread(buffers: List<FrameBuffer>) {
+        if (buffers.isEmpty()) return
+        val released = buffers.toList()
+        SwingUtilities.invokeLater {
+            released.forEach { runCatching { it.bitmap.close() } }
         }
     }
 

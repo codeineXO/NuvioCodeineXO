@@ -1454,9 +1454,13 @@ compose.desktop {
             // of MB committed for a live set of roughly 100 MB. Native memory
             // (mpv, SVP/VapourSynth) is outside this cap.
             "-Xms128m",
-            "-Xmx2g",
+            // ~7x the live set; at 2 GB the heap drifted toward the cap while idling on home.
+            "-Xmx768m",
             "-XX:MinHeapFreeRatio=10",
-            "-XX:MaxHeapFreeRatio=30",
+            // Give unused heap back to the OS soon after each collection instead of keeping 30% spare.
+            "-XX:MaxHeapFreeRatio=15",
+            // Let G1 spend up to ~20% of time collecting (default ~8%) before it grows the heap instead.
+            "-XX:GCTimeRatio=4",
             // Metaspace settles near 115 MB; the 21 MB default triggered several GCs during startup.
             "-XX:MetaspaceSize=128m",
             // Hand idle heap back to the OS instead of holding the peak reservation for the session.
