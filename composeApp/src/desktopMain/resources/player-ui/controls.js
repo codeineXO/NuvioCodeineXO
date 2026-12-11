@@ -4985,14 +4985,16 @@ let openingHideTimer = 0;
 
 const renderOpeningOverlay = suppress => {
   const progress = normalizedOpeningProgress();
-  const artworkUrl = setImageSource(openingArtwork, state.openingArtwork);
-  const logoUrl = setImageSource(openingLogoBase, state.openingLogo);
-  setImageSource(openingLogoFill, state.openingLogo);
-
-  const hasProgress = progress !== null;
   const openingBootstrap = !hasReceivedPlayerControls;
   const wantsOpening = Boolean(openingBootstrap || state.showOpeningOverlay);
   const showOpening = Boolean(!suppress && wantsOpening && state.isLoading);
+  // A hidden overlay drops its artwork: a full-size backdrop would otherwise stay decoded for the whole video.
+  const holdImages = showOpening || !openingOverlay.hidden;
+  const artworkUrl = setImageSource(openingArtwork, holdImages ? state.openingArtwork : "");
+  const logoUrl = setImageSource(openingLogoBase, holdImages ? state.openingLogo : "");
+  setImageSource(openingLogoFill, holdImages ? state.openingLogo : "");
+
+  const hasProgress = progress !== null;
   const titleText = String(state.openingTitle || state.title || "").trim();
   const messageText = String(state.openingMessage || "").trim();
   const showHorizontalProgress = hasProgress && !logoUrl;
@@ -5008,6 +5010,7 @@ const renderOpeningOverlay = suppress => {
     openingHideTimer = window.setTimeout(() => {
       openingHideTimer = 0;
       openingOverlay.hidden = true;
+      [openingArtwork, openingLogoBase, openingLogoFill].forEach(image => setImageSource(image, ""));
     }, 460);
   }
   root.classList.toggle("opening-active", showOpening);
@@ -8061,6 +8064,22 @@ if (codeinePosition) {
   codeinePosition.setAttribute("data-tooltip", "Toggle remaining time");
 }
 
+let lastNativeAudioTracks = [];
+let lastNativeSubtitleTracks = [];
+
+// Windows posts playback ticks as web messages instead of running a new script for each one.
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener("message", event => {
+    const data = event.data;
+    if (!data) return;
+    if (data.nuvioPlayerUpdate) window.playerUpdate(data.nuvioPlayerUpdate);
+    const frame = data.nuvioThumbfastFrame;
+    if (frame && window.thumbfastFrame) {
+      window.thumbfastFrame(frame.positionMs, frame.url, frame.width, frame.height, frame.final);
+    }
+  });
+}
+
 window.playerUpdate = update => {
   const isFirstUpdate = !hasReceivedNativePlaybackUpdate;
   hasReceivedNativePlaybackUpdate = true;
@@ -8087,8 +8106,11 @@ window.playerUpdate = update => {
     positionMs = view.positionMs;
     bufferedPositionMs = view.bufferedMs;
   }
-  const audioTracks = effectiveAudioTracks(update.audioTracks);
-  const subtitleTracks = normalizeTracks(update.subtitleTracks);
+  // The Windows host leaves out track lists that have not changed since its last update.
+  if (update.audioTracks !== undefined) lastNativeAudioTracks = update.audioTracks;
+  if (update.subtitleTracks !== undefined) lastNativeSubtitleTracks = update.subtitleTracks;
+  const audioTracks = effectiveAudioTracks(lastNativeAudioTracks);
+  const subtitleTracks = normalizeTracks(lastNativeSubtitleTracks);
   const audioTracksChanged = trackListSignature(audioTracks) !== trackListSignature(state.audioTracks);
   const subtitleTracksChanged = trackListSignature(subtitleTracks) !== trackListSignature(state.subtitleTracks);
   const nativeIsPlaying = !Boolean(update.paused);

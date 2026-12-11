@@ -2039,7 +2039,22 @@ public:
         if (shuttingDown.load()) return;
         recoverWebViewIfNeeded();
         layoutNativeSubviews();
-        syncControls();
+        syncControlsIfDue();
+        repeatControlsMemoryTrimIfDue();
+    }
+
+    // With the controls hidden nobody sees the seek bar or clock, so the page gets a tick every 2 s instead of
+    // every 500 ms; a change in paused or loading (the buffering spinner) still goes out at once.
+    void syncControlsIfDue() {
+        if (!controlsHidden) {
+            syncControls();
+            return;
+        }
+        if (!webView || !controlsWebReady.load()) return;
+        const bool stateChanged = isPaused() != lastSyncedPaused || isLoading() != lastSyncedLoading;
+        if (stateChanged || GetTickCount64() - lastControlsSyncAt >= 2000) {
+            syncControls();
+        }
     }
 
     void updateControlsJson(const std::string &controlsJson) {
@@ -2976,6 +2991,19 @@ private:
     jmethodID logMethod = nullptr;
 
     std::atomic_bool controlsWebReady = false;
+    // Track lists last posted to the controls page; playback ticks omit them while unchanged.
+    std::string lastPostedAudioTracksJson;
+    std::string lastPostedSubtitleTracksJson;
+    bool controlsMemoryTargetLow = false;
+    ULONGLONG lastControlsMemoryTrimAt = 0;
+    bool controlsHidden = false;
+    bool lastSyncedPaused = false;
+    bool lastSyncedLoading = false;
+    ULONGLONG lastControlsSyncAt = 0;
+    std::string cachedTrackListKey;
+    std::string cachedAudioTracksJson;
+    std::string cachedSubtitleTracksJson;
+    int ticksSinceTrackListRefresh = 0;
     std::atomic_bool layoutSubviewsPending = false;
     std::mutex controlsMutex;
     std::string pendingControlsJson;
@@ -3818,6 +3846,40 @@ private:
             javaScriptStringLiteral(controlsJson) +
             L"));return 'applied';})()";
         webView->ExecuteScript(script.c_str(), nullptr);
+        const bool hidden = controlsJson.find("\"controlsVisible\":true") == std::string::npos;
+        const bool shown = controlsHidden && !hidden;
+        controlsHidden = hidden;
+        applyControlsMemoryTarget(hidden);
+        // Ticks were slowed while hidden: bring the seek bar up to date as the controls appear.
+        if (shown) syncControls();
+    }
+
+    // While the controls are hidden the page only advances a hidden seek bar, yet Chromium lets its heap and
+    // caches grow for the whole video. Ask it to trim to a low target then, and restore it when they show.
+    void applyControlsMemoryTarget(bool low) {
+        if (!webView || low == controlsMemoryTargetLow) return;
+        ComPtr<ICoreWebView2_19> webView19;
+        if (FAILED(webView.As(&webView19)) || !webView19) return;
+        if (SUCCEEDED(webView19->put_MemoryUsageTargetLevel(low
+                ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL))) {
+            controlsMemoryTargetLow = low;
+            lastControlsMemoryTrimAt = GetTickCount64();
+        }
+    }
+
+    // The trim happens on the switch to Low only; while the controls stay hidden memory creeps back up, so
+    // repeat the switch now and then.
+    void repeatControlsMemoryTrimIfDue() {
+        static constexpr ULONGLONG kTrimIntervalMs = 150000;
+        if (!controlsMemoryTargetLow || !webView) return;
+        if (GetTickCount64() - lastControlsMemoryTrimAt < kTrimIntervalMs) return;
+        ComPtr<ICoreWebView2_19> webView19;
+        if (FAILED(webView.As(&webView19)) || !webView19) return;
+        lastControlsMemoryTrimAt = GetTickCount64();
+        if (SUCCEEDED(webView19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL))) {
+            webView19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        }
     }
 
     void syncControls() {
@@ -3828,21 +3890,47 @@ private:
         double volumeLevel = volume();
         bool paused = isPaused();
         bool loading = isLoading();
-        std::string audioTracks = audioTracksJson();
-        std::string subtitleTracks = subtitleTracksJson();
+        lastSyncedPaused = paused;
+        lastSyncedLoading = loading;
+        lastControlsSyncAt = GetTickCount64();
+        // Rebuilding the lists reads ~10 properties per track; do it only when the tracks or the selection change,
+        // plus every few seconds for metadata mpv fills in later (decoder names, channel counts).
+        const std::string trackKey = std::to_string(int64Property("track-list/count", 0)) + "|" +
+            stringProperty("aid", "") + "|" + stringProperty("sid", "") + "|" +
+            std::to_string(secondaryExternalId.load()) + "|" + stringProperty("path", "");
+        if (trackKey != cachedTrackListKey || ++ticksSinceTrackListRefresh >= 10) {
+            cachedAudioTracksJson = audioTracksJson();
+            cachedSubtitleTracksJson = subtitleTracksJson();
+            cachedTrackListKey = trackKey;
+            ticksSinceTrackListRefresh = 0;
+        }
+        std::string audioTracks = cachedAudioTracksJson;
+        std::string subtitleTracks = cachedSubtitleTracksJson;
 
-        std::ostringstream script;
-        script << "window.playerUpdate({duration:" << duration
-               << ",position:" << position
-               << ",bufferedMs:" << bufferedMs
-               << ",volumeLevel:" << volumeLevel
-               << ",paused:" << (paused ? "true" : "false")
-               << ",loading:" << (loading ? "true" : "false")
-               << ",audioTracks:" << audioTracks
-               << ",subtitleTracks:" << subtitleTracks
-               << "})";
-        std::wstring wideScript = toWide(script.str());
-        webView->ExecuteScript(wideScript.c_str(), nullptr);
+        const auto finite = [](double value) { return std::isfinite(value) ? value : 0.0; };
+
+        // Posted as a web message, not run with ExecuteScript: every tick's script text differs (the position),
+        // so ExecuteScript compiled a new script twice a second and the controls renderer kept growing.
+        std::ostringstream message;
+        message.imbue(std::locale::classic());
+        message << "{\"nuvioPlayerUpdate\":{\"duration\":" << finite(duration)
+                << ",\"position\":" << finite(position)
+                << ",\"bufferedMs\":" << bufferedMs
+                << ",\"volumeLevel\":" << finite(volumeLevel)
+                << ",\"paused\":" << (paused ? "true" : "false")
+                << ",\"loading\":" << (loading ? "true" : "false");
+        if (audioTracks != lastPostedAudioTracksJson) {
+            message << ",\"audioTracks\":" << audioTracks;
+        }
+        if (subtitleTracks != lastPostedSubtitleTracksJson) {
+            message << ",\"subtitleTracks\":" << subtitleTracks;
+        }
+        message << "}}";
+        std::wstring wideMessage = toWide(message.str());
+        if (SUCCEEDED(webView->PostWebMessageAsJson(wideMessage.c_str()))) {
+            lastPostedAudioTracksJson = std::move(audioTracks);
+            lastPostedSubtitleTracksJson = std::move(subtitleTracks);
+        }
     }
 
     // Thumbfast seek previews: decodes the hovered time on a second libmpv instance and pushes the
@@ -3876,13 +3964,15 @@ private:
                     [weakSelf](long long frameMs, const std::string &jpegBase64, int width, int height, bool finalFrame) {
                         auto self = weakSelf.lock();
                         if (!self) return;
-                        std::string script = "window.thumbfastFrame&&window.thumbfastFrame(" + std::to_string(frameMs) +
-                            ",\"data:image/jpeg;base64," + jpegBase64 + "\"," + std::to_string(width) + "," +
-                            std::to_string(height) + "," + (finalFrame ? "true" : "false") + ")";
-                        self->postUiTask([weakSelf, script = toWide(script)]() {
+                        // A web message, not ExecuteScript: each frame would otherwise compile a new script
+                        // carrying the whole JPEG.
+                        std::string message = "{\"nuvioThumbfastFrame\":{\"positionMs\":" + std::to_string(frameMs) +
+                            ",\"url\":\"data:image/jpeg;base64," + jpegBase64 + "\",\"width\":" + std::to_string(width) +
+                            ",\"height\":" + std::to_string(height) + ",\"final\":" + (finalFrame ? "true" : "false") + "}}";
+                        self->postUiTask([weakSelf, message = toWide(message)]() {
                             auto uiSelf = weakSelf.lock();
                             if (uiSelf && uiSelf->webView && uiSelf->controlsWebReady.load()) {
-                                uiSelf->webView->ExecuteScript(script.c_str(), nullptr);
+                                uiSelf->webView->PostWebMessageAsJson(message.c_str());
                             }
                         });
                     }
@@ -3898,12 +3988,19 @@ private:
         std::string type = extractJsonString(messageJson, L"type");
         if (type.empty()) return;
         double value = extractJsonNumber(messageJson, L"value", 0.0);
+        // Input from the page (a seek while the controls are hidden, say) gets its result on the next tick.
+        lastControlsSyncAt = 0;
 
         if (type == "controlsReady") {
             webViewAttemptInFlight = false;
             webViewFailureCount = 0;
             webViewRetryAt = 0;
             controlsWebReady.store(true);
+            // A fresh page has no track lists yet: the next tick sends them in full.
+            lastPostedAudioTracksJson.clear();
+            lastPostedSubtitleTracksJson.clear();
+            cachedTrackListKey.clear();
+            controlsMemoryTargetLow = false;  // A recreated WebView starts at the normal target.
             flushPendingControlsJsonIfReady();
             syncControls();
             return;
