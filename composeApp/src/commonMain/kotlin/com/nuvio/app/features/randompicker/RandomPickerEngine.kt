@@ -60,7 +60,7 @@ internal class RandomPickerEngine(
     private var rotation = 0
     private val log = Logger.withTag("ShuffleTiming")
 
-    fun canDisplay(result: PickerResult, filters: PickerFilters): Boolean = filters.matches(result.meta) &&
+    fun canDisplay(result: PickerResult, filters: PickerFilters): Boolean = filters.matches(result) &&
         (!filters.excludeWatched || !isWatched(result.meta) && !isWatched(result.preview.pickerMeta())) &&
         (!filters.excludePrevious || aliases(result).none { it in history })
 
@@ -117,6 +117,12 @@ internal class RandomPickerEngine(
         val previewCanChange = previewMayChange(filters)
         fun allowed(result: PickerResult): Boolean = canDisplay(result, filters) && aliases(result).none { it in excluded }
 
+        // Titles whose catalog preview already passes the filters usually need one lookup to confirm,
+        // so check them before titles that lack the fields and would spend lookups mostly on rejections.
+        fun likelyFirst(ids: List<String>): List<String> = ids.partition { id ->
+            candidates[id]?.value?.let { filters.matches(PickerResult(it.preview, it.preview.pickerMeta(), it.source)) } == true
+        }.let { (likely, rest) -> likely + rest }
+
         fun fresh(result: PickerResult): Boolean {
             if (!allowed(result)) return false
             if (aliases(result).none { it in recentKeys }) return true
@@ -146,8 +152,7 @@ internal class RandomPickerEngine(
                 if (id in checked) continue
                 val base = preview.pickerMeta()
                 val aliases = pickerAliases(base)
-                if (filters.excludePrevious && aliases.any { it in history } ||
-                    !previewCanChange && previewDefinitelyRejects(filters, base)) {
+                if (filters.excludePrevious && aliases.any { it in history } || previewDefinitelyRejects(filters, base)) {
                     retire(id)
                     continue
                 }
@@ -187,7 +192,7 @@ internal class RandomPickerEngine(
         }
 
         val selectionDone = withTimeoutOrNull(budget.selectionMs) {
-            if (!explore || filters.excludePrevious) queued.addAll(candidates.keys.shuffled(random))
+            if (!explore || filters.excludePrevious) queued.addAll(likelyFirst(candidates.keys.shuffled(random)))
             val shuffled = eligible.shuffled(random)
             val offset = rotation++ % shuffled.size
             val ordered = shuffled.drop(offset) + shuffled.take(offset)
@@ -272,9 +277,12 @@ internal class RandomPickerEngine(
                                     genres.getOrPut(source.key) { mutableSetOf() }.addAll(item.genres)
                                     val id = "${item.type}:${item.id}"
                                     val old = candidates[id]
-                                    val combined = if (old == null) item else item.copy(
-                                        imdbRating = item.imdbRating ?: old.value.preview.imdbRating,
-                                        genres = (item.genres + old.value.preview.genres).distinctBy { it.lowercase() },
+                                    // A genre-filtered page vouches for its genre even when items omit their genres.
+                                    val pageGenres = listOfNotNull(key.genre)
+                                    val combined = item.copy(
+                                        imdbRating = item.imdbRating ?: old?.value?.preview?.imdbRating,
+                                        genres = (item.genres + old?.value?.preview?.genres.orEmpty() + pageGenres)
+                                            .distinctBy { it.lowercase() },
                                     )
                                     val candidate = Candidate(combined, source)
                                     candidates[id] = Entry(time, candidate)
@@ -284,7 +292,7 @@ internal class RandomPickerEngine(
                                 if (!filters.excludePrevious) {
                                     while (candidates.size > 2000) candidates.remove(candidates.keys.first())
                                 }
-                                queued.addAll(0, incoming)
+                                queued.addAll(0, likelyFirst(incoming))
                             }
                             complete
                         }
@@ -359,6 +367,11 @@ internal fun mergeShuffleMeta(meta: MetaDetails, base: MetaDetails): MetaDetails
     seasonCount = meta.seasonCount ?: base.seasonCount,
 )
 
-/** Only fields whose precedence cannot be changed by enrichment are safe early rejections. */
+/**
+ * Early rejection from the catalog preview, so strict filters do not spend the metadata budget on titles
+ * the catalog already rules out. Enrichment keeps an existing rating, and the genre filter's vocabulary is
+ * the catalogs' own, so a preview that states these fields is authoritative for them.
+ */
 internal fun previewDefinitelyRejects(filters: PickerFilters, meta: MetaDetails): Boolean =
-    filters.minimumRating != null && meta.pickerRating()?.let { it < filters.minimumRating } == true
+    filters.minimumRating != null && meta.pickerRating()?.let { it < filters.minimumRating } == true ||
+        filters.genre != null && meta.genres.isNotEmpty() && !filters.genreMatches(meta.genres)

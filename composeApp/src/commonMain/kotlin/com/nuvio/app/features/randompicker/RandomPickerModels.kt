@@ -84,7 +84,7 @@ internal fun PickerFilters.matches(meta: MetaDetails): Boolean {
         val year = Regex("(?<![0-9])[0-9]{4}(?![0-9])").find(meta.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: return false
         if (if (decade == -1) year >= 1900 else year !in decade..(decade + 9)) return false
     }
-    if (genre != null && meta.genres.none { it.trim().equals(genre.trim(), true) }) return false
+    if (!genreMatches(meta.genres)) return false
     if (status.isNotBlank()) {
         val normalized = when (meta.status?.trim()?.lowercase()) {
             "returning series", "ongoing", "continuing", "in production" -> "ongoing"
@@ -95,6 +95,26 @@ internal fun PickerFilters.matches(meta: MetaDetails): Boolean {
     }
     return true
 }
+
+private val pickerGenreSynonyms = mapOf("science fiction" to "sci-fi", "scifi" to "sci-fi", "sci fi" to "sci-fi")
+
+private fun pickerGenreKey(name: String): String = name.trim().lowercase().let { pickerGenreSynonyms[it] ?: it }
+
+/** TMDB names combined TV genres ("Action & Adventure", "Sci-Fi & Fantasy"); each part also counts on its own. */
+private fun pickerGenreKeys(name: String): Set<String> =
+    (listOf(name) + name.split(" & ", " and ")).map(::pickerGenreKey).filter { it.isNotEmpty() }.toSet()
+
+/** Filter genres come from add-on catalogs, while TMDB enrichment renames them; compare by normalized key. */
+internal fun PickerFilters.genreMatches(genres: List<String>): Boolean {
+    val wanted = genre?.let(::pickerGenreKey) ?: return true
+    return genres.any { wanted in pickerGenreKeys(it) }
+}
+
+/** Matching also uses the catalog's own genres, which TMDB enrichment replaces in the displayed metadata. */
+internal fun PickerFilters.matches(result: PickerResult): Boolean = matches(
+    if (genre == null) result.meta
+    else result.meta.copy(genres = (result.meta.genres + result.preview.genres).distinctBy { it.lowercase() }),
+)
 
 internal fun pickerAliases(meta: MetaDetails): Set<String> {
     val type = if (meta.type.equals("tv", true)) "series" else meta.type.lowercase()
