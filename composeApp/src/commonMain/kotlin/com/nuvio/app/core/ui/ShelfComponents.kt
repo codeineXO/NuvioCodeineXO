@@ -824,6 +824,7 @@ private fun NuvioViewAllPill(
 
 internal const val NuvioDesktopCatalogShelfPosterScale = 1.4f
 private const val DesktopPosterHoverScale = 1.045f
+private const val DesktopPosterHoverStiffnessFactor = 4f
 
 /** How long a poster card waits for its artwork before showing the title in its place. */
 private const val PosterTitleStandInDelayMs = 250L
@@ -936,7 +937,8 @@ internal fun Modifier.desktopPosterHoverScale(
         targetValue = if (raised) DesktopPosterHoverScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = motion.scrollStiffness,
+            // 4x the scroll spring: settles in about half the time of scrolling.
+            stiffness = motion.scrollStiffness * DesktopPosterHoverStiffnessFactor,
         ),
         label = "desktop_poster_hover_scale",
     )
