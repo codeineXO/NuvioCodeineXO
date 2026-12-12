@@ -54,6 +54,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.compose.asPainter
+import androidx.compose.ui.platform.LocalDensity
+import coil3.SingletonImageLoader
+import coil3.request.SuccessResult
+import com.nuvio.app.features.home.components.DesktopHeroMaxLogoHeight
+import com.nuvio.app.features.home.components.PersistentHeroInfo
 import coil3.compose.LocalPlatformContext
 import coil3.Extras
 import coil3.request.ImageRequest
@@ -221,11 +227,7 @@ private fun RandomPickerBody(
         val capture: (String, String) -> PersistentHeroDetails? = { type, id ->
             latestResult?.takeIf { it.preview.type == type && it.preview.id == id }?.let { shown ->
                 PersistentHeroDetails(
-                    preview = shown.meta.toMetaPreview().copy(
-                        id = shown.preview.id, type = shown.preview.type, imdbId = shown.meta.imdbId,
-                        runtime = shown.meta.runtime, status = shown.meta.status, ageRating = shown.meta.ageRating,
-                        language = shown.meta.language, externalRatings = shown.meta.externalRatings,
-                    ),
+                    preview = shown.heroPreview(),
                     backdrop = handoff.backdrop[shown.presentationId],
                     logo = handoff.logo[shown.presentationId],
                     showMetadataBadge = true,
@@ -602,7 +604,7 @@ private fun PickerResultScreen(
             if (state.picking) againFocus.requestFocus() else modalFocus.requestFocus()
         }
         RemoteNavigationControls(page = "shuffle_result", row = 0, rememberPosition = true, allowUpToNavigation = true) {
-        Box(Modifier.fillMaxSize()
+        BoxWithConstraints(Modifier.fillMaxSize()
             // Swallow pointer input so the hidden filters underneath never react.
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .remoteNavigationModal(trapFocus = false)
@@ -611,11 +613,13 @@ private fun PickerResultScreen(
                     dismiss(); true
                 } else false
             }.testTag("shuffle_result")) {
+            val heroWidth = (maxWidth - insets.edgeStart - insets.end).coerceAtLeast(0.dp)
+            // Fixed from the bottom edge, so a taller or shorter pick grows the info upward and never moves the buttons.
+            val bottomGap = (maxHeight * .14f).coerceIn(24.dp, 160.dp)
             Column(Modifier.fillMaxSize().padding(top = insets.top)) {
                 // The top strip hugs the window edge; the hero keeps the page margin.
-                Row(Modifier.fillMaxWidth().padding(start = insets.edgeStart, end = insets.end + 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().padding(start = insets.edgeStart, end = insets.end + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.Start) {
                     Row(Modifier.clip(RoundedCornerShape(50))
                         .background(Color.Black.copy(alpha = .40f)).padding(horizontal = 14.dp, vertical = 8.dp)
                         .testTag("shuffle_filter_summary"),
@@ -623,7 +627,6 @@ private fun PickerResultScreen(
                         Icon(Icons.Default.Casino, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = .85f))
                         Text(summary, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = .90f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
                     }
                     OutlinedButton(dismiss, modifier = Modifier.remoteNavigationTarget().testTag("shuffle_edit_filters"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
@@ -635,6 +638,7 @@ private fun PickerResultScreen(
                 Spacer(Modifier.weight(1f))
                 Column(Modifier.fillMaxWidth().padding(start = insets.edgeStart, end = insets.end + insets.sidePadding)) {
                 AnimatedContent(result, label = "shuffle_result_info", contentKey = { it.presentationId },
+                    contentAlignment = Alignment.BottomStart,
                     transitionSpec = { fadeIn(tween(380, delayMillis = 80)) togetherWith fadeOut(tween(200)) }) { shown ->
                     // Same pick may refresh (ratings, logo); always draw the latest copy of it.
                     val current = if (shown.presentationId == result.presentationId) result else shown
@@ -642,8 +646,9 @@ private fun PickerResultScreen(
                         .clickable(remember { MutableInteractionSource() }, indication = null, enabled = !state.picking,
                             onClickLabel = pickerText(Res.string.picker_details), onClick = details)
                         .testTag("shuffle_artwork")
-                    Box(Modifier.fillMaxWidth()) {
-                        Box(heroModifier.widthIn(max = 1040.dp).fillMaxWidth(if (wide) .60f else 1f)) { PickerHeroInfo(current, handoff) }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                        // 62% of the hero width, as on Home.
+                        Box(heroModifier.fillMaxWidth(if (wide) .62f else 1f)) { PickerHeroInfo(current, heroWidth, handoff) }
                     }
                 }
                 Spacer(Modifier.height(24.dp))
@@ -679,8 +684,8 @@ private fun PickerResultScreen(
                     PickerFeedback(state, modifier = Modifier.weight(1f), inline = true, contentColor = Color.White)
                 }
                 }
-                // Lifts the hero off the bottom edge.
-                Spacer(Modifier.weight(.45f))
+                // Lifts the hero off the bottom edge by a fixed amount, pinning the buttons.
+                Spacer(Modifier.height(bottomGap))
             }
         }
         }
@@ -781,9 +786,8 @@ private fun PickerLibraryButton(result: PickerResult, enabled: Boolean) {
     TrackingMembershipRemovalConfirmationHost(pending = pendingRemoval, onPendingChange = { pendingRemoval = it })
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PickerHeroInfo(result: PickerResult, handoff: ShuffleHandoff? = null) {
+private fun PickerHeroInfo(result: PickerResult, heroWidth: Dp, handoff: ShuffleHandoff) {
     val meta = result.meta
     val ratingSettings by remember {
         MdbListSettingsRepository.ensureLoaded()
@@ -793,60 +797,54 @@ private fun PickerHeroInfo(result: PickerResult, handoff: ShuffleHandoff? = null
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val externalRatings = meta.externalRatings.takeIf { ratingSettings.isActive }.orEmpty()
     val titleLogosEnabled = rememberTitleLogosEnabled()
-    val logoModel = meta.logo?.takeIf { titleLogosEnabled && it.isNotBlank() }
-    var logoFailed by remember(logoModel) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when {
-            logoModel != null && !logoFailed -> ShuffleArtworkImage(
-                logoModel, meta.name, Modifier.widthIn(max = 420.dp).fillMaxWidth().height(96.dp),
-                contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, onFailed = { logoFailed = true },
-                onLoaded = { handoff?.logo?.set(result.presentationId, it) },
-            )
-            titleLogosEnabled && result.logoLookupPending -> Spacer(Modifier.height(96.dp))
-            else -> Text(meta.name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White)
-        }
-        val kind = when {
-            MediaClassifier.classify(meta).isAnime -> Res.string.picker_anime
-            meta.type.equals("movie", true) -> Res.string.picker_movies
-            else -> Res.string.picker_series
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            val summary = listOfNotNull(desktopYearLabel(meta),
-                desktopSeasonCountLabel(meta).takeUnless { meta.type.equals("movie", true) },
-                formatRuntimeForDisplay(meta.runtime), pickerText(kind),
-                meta.language?.trim()?.takeIf { it.isNotEmpty() }?.uppercase())
-            summary.forEach { Text(it, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = .85f)) }
-            val status = meta.status?.takeIf { it.isNotBlank() }?.let {
-                localizedMediaStatusLabel(it, !meta.type.equals("movie", true)).uppercase()
-            }
-            val badges = listOfNotNull(meta.ageRating?.takeIf { it.isNotBlank() }, status)
-            if (badges.isNotEmpty()) DetailHeroMetaBadge(badges.first(), secondaryText = badges.getOrNull(1), contentColor = Color.White)
-        }
-        if (externalRatings.isNotEmpty()) {
-            RatingsRow(externalRatings, wrap = true, compact = true)
-        } else if (metaSettings.showOverallRatings) {
-            meta.pickerRating()?.takeIf { it > 0 }?.let { rating ->
-                val imdbUrl = formatImdbTitleUrl(meta.imdbId)
-                    ?: formatImdbTitleUrl(meta.id)
-                    ?: formatImdbTitleUrl(result.preview.id)
-                ClickableRatingBadge(url = imdbUrl) {
-                    ImdbRatingSourceLabel(storeTextStyle = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.width(5.dp))
-                    Text(formatOneDecimal(rating), fontWeight = FontWeight.Bold, color = ImdbYellow)
-                }
-            }
-        }
-        if (meta.genres.isNotEmpty()) Text(meta.genres.joinToString(" · "), color = Color.White.copy(alpha = .80f))
-        Text(meta.description ?: pickerText(Res.string.picker_no_description),
-            // 520dp matches the details/streams/home synopsis cap.
-            modifier = Modifier.widthIn(max = 520.dp),
-            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Justify,
-            color = Color.White.copy(alpha = .90f), maxLines = 4, overflow = TextOverflow.Ellipsis)
-        Text("${pickerText(Res.string.picker_source)}: ${result.source.addonName} · ${result.source.catalog.name}", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .70f))
+    val logo = rememberShuffleLogo(meta.logo?.takeIf { titleLogosEnabled && it.isNotBlank() }, heroWidth)
+    LaunchedEffect(logo, result.presentationId) { logo?.let { handoff.logo[result.presentationId] = it } }
+    val item = remember(result) { result.heroPreview() }
+    // Same block as Home's persistent hero; the source line stays under it.
+    Column {
+        PersistentHeroInfo(
+            item = item,
+            logo = logo,
+            heroWidth = heroWidth,
+            showImdbRating = metaSettings.showOverallRatings,
+            showMdbListRatings = ratingSettings.isActive,
+            clickModifier = Modifier,
+        )
+        Spacer(Modifier.height(NuvioTokens.Space.s12))
+        Text("${pickerText(Res.string.picker_source)}: ${result.source.addonName} · ${result.source.catalog.name}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .70f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** The pick as the persistent hero reads it: shown metadata under the catalog's own id and type. */
+private fun PickerResult.heroPreview(): MetaPreview = meta.toMetaPreview().copy(
+    id = preview.id, type = preview.type, imdbId = meta.imdbId,
+    runtime = meta.runtime, status = meta.status, ageRating = meta.ageRating,
+    language = meta.language, externalRatings = meta.externalRatings,
+)
+
+/** Decodes the title logo at the persistent hero's logo size, retrying a failed load a few times. */
+@Composable
+private fun rememberShuffleLogo(url: String?, heroWidth: Dp): Painter? {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val width = with(density) { (heroWidth / 2).roundToPx().coerceAtLeast(1) }
+    val height = with(density) { DesktopHeroMaxLogoHeight.roundToPx().coerceAtLeast(1) }
+    val painter by produceState<Painter?>(null, url) {
+        value = null
+        if (url == null) return@produceState
+        val loader = SingletonImageLoader.get(context)
+        for (attempt in 0..3) {
+            val request = ImageRequest.Builder(context).data(url).size(width, height)
+                .apply { extras[ShuffleArtworkAttempt] = attempt }.build()
+            val loaded = (loader.execute(request) as? SuccessResult)?.image?.asPainter(context)
+            if (loaded != null) { value = loaded; return@produceState }
+            delay(750L * (attempt + 1))
+        }
+    }
+    return painter
 }
 
 private val ShuffleArtworkAttempt = Extras.Key<Int>(0)

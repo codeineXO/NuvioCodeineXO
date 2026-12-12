@@ -1045,6 +1045,35 @@ internal fun PersistentHomeHero(
     }
 }
 
+/**
+ * The persistent hero's title block (logo or title, facts, genres, synopsis, ratings strip) for one title shown
+ * outside Home, such as Shuffle's result. [heroWidth] is the width the hero would span, so the logo slot and the
+ * synopsis measure the same as on Home; [logo] is the decoded title logo, or null for the title text.
+ */
+@Composable
+internal fun PersistentHeroInfo(
+    item: MetaPreview,
+    logo: Painter?,
+    heroWidth: Dp,
+    showImdbRating: Boolean,
+    showMdbListRatings: Boolean,
+    clickModifier: Modifier,
+    modifier: Modifier = Modifier,
+) {
+    val layout = homeHeroLayout(heroWidth.value, preferDesktopLayout = isDesktop)
+    Box(modifier.fillMaxWidth()) {
+        DesktopHeroContentBlock(
+            item = item,
+            layout = layout,
+            showImdbRating = showImdbRating,
+            showMdbListRatings = showMdbListRatings,
+            onItemClick = null,
+            persistentLogo = logo,
+            persistentDetailsClickModifier = clickModifier,
+        )
+    }
+}
+
 @Composable
 private fun HeroPageIndicatorRow(
     itemCount: Int,
