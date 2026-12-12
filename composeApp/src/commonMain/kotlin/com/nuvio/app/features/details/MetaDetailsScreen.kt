@@ -87,7 +87,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import com.nuvio.app.core.ui.NuvioLazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -1790,10 +1794,10 @@ internal fun MetaDetailsScreen(
                         val detailContent: LazyListScope.() -> Unit = {
                             if (useEnhancedLayout) {
                                 val isMainLens = enhancedLens == EnhancedDetailLens.Main
-                                item(
-                                    key = "detail-enhanced-top",
-                                    contentType = "detail-enhanced-top",
-                                ) {
+                                val enhancedTop: @Composable LazyItemScope.() -> Unit = {
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                    // Pinned on other lenses: clicks on the header never reach the content scrolled under it.
+                                    if (!isMainLens) Box(modifier = Modifier.matchParentSize().nuvioConsumePointerEvents())
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1953,16 +1957,37 @@ internal fun MetaDetailsScreen(
                                             }
                                         }
                                     }
+                                    }
+                                }
+                                if (isMainLens) {
+                                    item(key = "detail-enhanced-top", contentType = "detail-enhanced-top", content = enhancedTop)
+                                } else {
+                                    // Other lenses keep the compact hero and tabs pinned while their content scrolls.
+                                    stickyHeader(key = "detail-enhanced-top", contentType = "detail-enhanced-top") { enhancedTop() }
                                 }
                                 if (!isMainLens) {
+                                    val lensItemKey = "detail-enhanced-lens-${enhancedLens.name}"
                                     item(
-                                        key = "detail-enhanced-lens-${enhancedLens.name}",
+                                        key = lensItemKey,
                                         contentType = "detail-enhanced-lens",
                                     ) {
                                         // Content rises in on each lens switch, the way the hero cross-fades above it.
                                         val reveal = remember { Animatable(0f) }
                                         LaunchedEffect(Unit) { reveal.animateTo(1f, tween(320, easing = LinearOutSlowInEasing)) }
+                                        // The pinned header has no fill over the artwork, so content is cut off at its bottom edge.
+                                        val clipUnderHeader = Modifier.drawWithContent {
+                                            val items = listState.layoutInfo.visibleItemsInfo
+                                            val header = items.firstOrNull { it.key == "detail-enhanced-top" }
+                                            val self = items.firstOrNull { it.key == lensItemKey }
+                                            val clipTop = if (header != null && self != null) {
+                                                (header.offset + header.size - self.offset).coerceAtLeast(0).toFloat()
+                                            } else {
+                                                0f
+                                            }
+                                            if (clipTop <= 0f) drawContent() else clipRect(top = clipTop) { this@drawWithContent.drawContent() }
+                                        }
                                         DetailSectionContainer(
+                                            modifier = clipUnderHeader,
                                             startPadding = desktopPageHorizontalPadding + sidebarContentInset,
                                             endPadding = desktopPageHorizontalPadding,
                                             contentMaxWidth = Dp.Unspecified,
@@ -3473,10 +3498,11 @@ private fun DetailSectionContainer(
     endPadding: Dp = horizontalPadding,
     contentMaxWidth: Dp,
     bottomPadding: Dp = 20.dp,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = startPadding, end = endPadding)
             .padding(bottom = bottomPadding),
