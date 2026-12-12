@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -672,6 +674,7 @@ private fun PickerResultScreen(
                             Text(pickerText(Res.string.picker_again))
                         }
                     }
+                    PickerWatchedButton(result, enabled = !state.picking)
                     PickerLibraryButton(result, enabled = !state.picking)
                     PickerFeedback(state, modifier = Modifier.weight(1f), inline = true, contentColor = Color.White)
                 }
@@ -683,6 +686,45 @@ private fun PickerResultScreen(
         }
     }
     }
+}
+
+@Composable
+private fun PickerWatchedButton(result: PickerResult, enabled: Boolean) {
+    val preview = result.preview
+    val watchedUiState by remember {
+        com.nuvio.app.features.watched.WatchedRepository.ensureLoaded()
+        com.nuvio.app.features.watched.WatchedRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val fullyWatchedSeriesKeys by com.nuvio.app.features.watched.WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
+    val isWatched = remember(watchedUiState.watchedKeys, fullyWatchedSeriesKeys, preview) {
+        com.nuvio.app.features.watching.application.WatchingState.isPosterWatched(
+            watchedKeys = watchedUiState.watchedKeys,
+            item = preview,
+            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+        )
+    }
+    val scope = rememberCoroutineScope()
+    var busy by remember(preview.id) { mutableStateOf(false) }
+    val canClick = enabled && !busy
+    // Same circle and order as the enhanced details hero: watched, then library.
+    DetailHeroCircleAction(
+        action = DetailSecondaryAction(
+            label = stringResource(if (isWatched) Res.string.hero_mark_unwatched else Res.string.hero_mark_watched),
+            icon = if (isWatched) Icons.Default.CheckCircle else Icons.Default.CheckCircleOutline,
+            isActive = isWatched,
+            onClick = {
+                if (canClick) {
+                    busy = true
+                    scope.launch {
+                        try { com.nuvio.app.features.watching.application.WatchingActions.togglePosterWatched(preview) } finally { busy = false }
+                    }
+                }
+            },
+        ),
+        circleSize = 40.dp,
+        modifier = Modifier.semantics { if (!canClick) disabled() }.testTag("shuffle_watched"),
+        enabled = canClick,
+    )
 }
 
 @Composable
