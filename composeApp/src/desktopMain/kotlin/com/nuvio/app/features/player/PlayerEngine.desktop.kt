@@ -46,6 +46,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
+
+internal object DesktopMainPlayerActivity {
+    private val activeSurfaces = AtomicInteger(0)
+    val isActive: Boolean
+        get() = activeSurfaces.get() > 0
+
+    fun acquire() {
+        activeSurfaces.incrementAndGet()
+    }
+
+    fun release() {
+        activeSurfaces.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+    }
+}
 
 @Composable
 actual fun PlatformPlayerSurface(
@@ -205,6 +220,7 @@ private fun NativePlayerSurface(
     }
 
     DisposableEffect(host) {
+        DesktopMainPlayerActivity.acquire()
         DesktopPlayerPictureInPicture.setHost(host)
         DesktopPlayerPictureInPicture.setController(controller)
         host.onDisplayableChanged = { displayable ->
@@ -220,6 +236,7 @@ private fun NativePlayerSurface(
             hostFirstFullSizePaintComplete.value = true
         }
         onDispose {
+            DesktopMainPlayerActivity.release()
             DesktopPlayerPictureInPicture.release()
             host.onDisplayableChanged = null
             host.onFirstPaint = null

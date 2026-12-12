@@ -1,6 +1,9 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.core.storage.DesktopStorage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 private const val OpenGlRenderer = "OPENGL"
@@ -9,8 +12,12 @@ private const val RenderApiSystemProperty = "skiko.renderApi"
 
 internal actual object DesktopRendererSettings {
     private const val openGlEnabledKey = "open_gl_enabled"
+    private const val steadyFramePacingEnabledKey = "steady_frame_pacing_enabled"
     private val store by lazy { DesktopStorage.store("nuvio_desktop_renderer") }
     private var appliedStoredPreference = false
+    private val steadyFramePacingState by lazy {
+        MutableStateFlow(store.getBoolean(steadyFramePacingEnabledKey) ?: false)
+    }
 
     actual val isSupported: Boolean
         get() = supportsWindowsOpenGlRenderer(
@@ -31,8 +38,19 @@ internal actual object DesktopRendererSettings {
     actual val isExternallyControlled: Boolean
         get() = externalRendererOverride() != null && !appliedStoredPreference
 
+    val isOpenGlActive: Boolean
+        get() = appliedStoredPreference || externalRendererOverride() == OpenGlRenderer
+
+    actual val steadyFramePacingEnabled: StateFlow<Boolean>
+        get() = steadyFramePacingState.asStateFlow()
+
     actual fun setUseOpenGl(enabled: Boolean) {
         store.putBoolean(openGlEnabledKey, enabled)
+    }
+
+    actual fun setSteadyFramePacingEnabled(enabled: Boolean) {
+        store.putBoolean(steadyFramePacingEnabledKey, enabled)
+        steadyFramePacingState.value = enabled
     }
 
     fun applyBeforeCompose() {

@@ -33,6 +33,7 @@ import com.nuvio.app.core.ui.DesktopAppShutdown
 import com.nuvio.app.core.storage.DesktopJnaBootstrap
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.ProvideDesktopWindowInsets
+import com.nuvio.app.core.ui.SteadyFramePacingEffect
 import com.nuvio.app.features.discordrpc.DiscordPresenceManager
 import com.nuvio.app.features.home.components.LocalAuroraRenderer
 import com.nuvio.app.features.home.components.rememberDesktopAuroraRenderer
@@ -283,6 +284,7 @@ fun main(args: Array<String>) {
 
             if (smokePlayerUrl == null) {
                 ClickableHandCursor(window)
+                SteadyFramePacingEffect(window)
                 CompositionLocalProvider(
                     LocalAuroraRenderer provides { background, colors, intensity ->
                         rememberDesktopAuroraRenderer(window, background, colors, intensity)

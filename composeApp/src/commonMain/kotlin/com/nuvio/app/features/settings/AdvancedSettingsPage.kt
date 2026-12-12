@@ -78,6 +78,9 @@ import nuvio.composeapp.generated.resources.settings_advanced_discord_rich_prese
 import nuvio.composeapp.generated.resources.settings_advanced_opengl_renderer
 import nuvio.composeapp.generated.resources.settings_advanced_opengl_renderer_description
 import nuvio.composeapp.generated.resources.settings_advanced_opengl_renderer_external_description
+import nuvio.composeapp.generated.resources.settings_advanced_steady_frame_pacing
+import nuvio.composeapp.generated.resources.settings_advanced_steady_frame_pacing_description
+import nuvio.composeapp.generated.resources.settings_advanced_steady_frame_pacing_opengl_description
 import nuvio.composeapp.generated.resources.settings_advanced_remember_last_profile
 import nuvio.composeapp.generated.resources.settings_advanced_remember_last_profile_description
 import nuvio.composeapp.generated.resources.settings_advanced_section_cache
@@ -111,6 +114,7 @@ internal fun LazyListScope.advancedSettingsContent(
         item {
             val externallyControlled = remember { DesktopRendererSettings.isExternallyControlled }
             var useOpenGl by remember { mutableStateOf(DesktopRendererSettings.useOpenGl) }
+            val steadyFramePacingEnabled by DesktopRendererSettings.steadyFramePacingEnabled.collectAsStateWithLifecycle()
 
             SettingsSection(
                 title = stringResource(Res.string.settings_advanced_section_windows_graphics),
@@ -133,6 +137,21 @@ internal fun LazyListScope.advancedSettingsContent(
                             DesktopRendererSettings.setUseOpenGl(enabled)
                             useOpenGl = enabled
                         },
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_advanced_steady_frame_pacing),
+                        description = stringResource(
+                            if (useOpenGl) {
+                                Res.string.settings_advanced_steady_frame_pacing_opengl_description
+                            } else {
+                                Res.string.settings_advanced_steady_frame_pacing_description
+                            },
+                        ),
+                        checked = steadyFramePacingEnabled,
+                        enabled = !useOpenGl,
+                        isTablet = isTablet,
+                        onCheckedChange = DesktopRendererSettings::setSteadyFramePacingEnabled,
                     )
                 }
             }

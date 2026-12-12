@@ -618,6 +618,9 @@
     <string name="settings_advanced_opengl_renderer">Use OpenGL renderer</string>
     <string name="settings_advanced_opengl_renderer_description">May fix interface stutter or flicker with NVIDIA G-SYNC and some high-refresh-rate displays. Restart Nuvio to apply.</string>
     <string name="settings_advanced_opengl_renderer_external_description">The interface renderer is controlled by SKIKO_RENDER_API or skiko.renderApi. Remove that override to change it here.</string>
+    <string name="settings_advanced_steady_frame_pacing">Steady frame pacing (VRR)</string>
+    <string name="settings_advanced_steady_frame_pacing_description">Keeps Direct3D 11 rendering at your display's max refresh rate while browsing to prevent G-SYNC/FreeSync flicker and stutter. Pauses when idle, unfocused, or playing video.</string>
+    <string name="settings_advanced_steady_frame_pacing_opengl_description">Unavailable while the OpenGL renderer is active. Disable Use OpenGL renderer and restart to use Direct3D 11 steady frame pacing.</string>
     <string name="settings_advanced_sentry_reports">Sentry Crash Reports</string>
     <string name="settings_advanced_sentry_reports_subtitle">Send crash and ANR reports with safe context. Off by default.</string>
     <string name="settings_advanced_sentry_reports_subtitle_desktop">Send crash reports with safe diagnostic context. Off by default.</string>
