@@ -10,7 +10,7 @@ import com.nuvio.app.core.ui.TrailerVolumeControl
 import com.nuvio.app.core.ui.remoteNavigationTarget
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -48,9 +48,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -99,6 +103,7 @@ import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import nuvio.composeapp.generated.resources.streams_episode_badge
 import kotlin.math.roundToInt
 import com.nuvio.app.features.details.formatRuntimeForDisplay
+import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.detail_logo_content_description
 import nuvio.composeapp.generated.resources.hero_add_to_library
@@ -249,22 +254,10 @@ fun DesktopDetailBackdrop(
         }
 
         // Enhanced: the highlighted episode's still takes over the stage while the rail has focus.
-        Crossfade(
-            targetState = highlightImageUrl,
-            animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
+        HighlightBackdropStack(
+            url = highlightImageUrl,
             modifier = artworkModifier.navigationGlassSource(zIndex = 0.3f, enabled = enableGlassSource),
-            label = "desktop_detail_highlight_backdrop",
-        ) { url ->
-            if (url != null) {
-                AsyncImage(
-                    model = rememberArtworkRequest(url, ArtworkRole.Backdrop),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    alignment = BiasAlignment(0f, DesktopBackdropVerticalBias),
-                    contentScale = ContentScale.Crop,
-                )
-            }
-        }
+        )
 
         if (removeSideFade) {
             Box(
@@ -619,6 +612,60 @@ internal fun EnhancedLensHeaderActions(
         onPlayLongClick = onPlayLongClick,
         onPlayDown = onPlayDown,
     )
+}
+
+/**
+ * Episode stills stacked over the series backdrop. A new still fades in on top only once it has loaded,
+ * while the previous one stays fully opaque underneath, so moving between episodes never lets the series
+ * backdrop show through. Only leaving the rail (null url) fades the whole stack out.
+ */
+@Composable
+private fun HighlightBackdropStack(url: String?, modifier: Modifier) {
+    val layers = remember { mutableStateListOf<String>() }
+    val stackAlpha = remember { Animatable(1f) }
+    val fade = tween<Float>(durationMillis = NuvioTokens.Motion.sheetEnterMillis)
+    LaunchedEffect(url) {
+        if (url == null) {
+            if (layers.isEmpty()) return@LaunchedEffect
+            stackAlpha.animateTo(0f, fade)
+            layers.clear()
+            stackAlpha.snapTo(1f)
+        } else {
+            // Back on the rail mid fade-out: don't resurface stale stills under the new one.
+            if (stackAlpha.value < 1f) layers.retainAll { it == url }
+            layers.remove(url)
+            layers.add(url)
+            stackAlpha.animateTo(1f, fade)
+        }
+    }
+    // Once a still covers the stage, the ones beneath it are hidden and can go.
+    fun dropBelow(layerUrl: String) {
+        val index = layers.indexOf(layerUrl)
+        repeat(index.coerceAtLeast(0)) { layers.removeAt(0) }
+    }
+    Box(modifier.graphicsLayer { alpha = stackAlpha.value }) {
+        layers.forEach { layerUrl ->
+            key(layerUrl) {
+                val layerAlpha = remember { Animatable(0f) }
+                val scope = rememberCoroutineScope()
+                AsyncImage(
+                    model = rememberArtworkRequest(layerUrl, ArtworkRole.Backdrop),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = layerAlpha.value },
+                    alignment = BiasAlignment(0f, DesktopBackdropVerticalBias),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = {
+                        scope.launch {
+                            layerAlpha.animateTo(1f, fade)
+                            dropBelow(layerUrl)
+                        }
+                    },
+                    // No still for this episode: fall back to the series backdrop.
+                    onError = { dropBelow(layerUrl) },
+                )
+            }
+        }
+    }
 }
 
 @Composable
