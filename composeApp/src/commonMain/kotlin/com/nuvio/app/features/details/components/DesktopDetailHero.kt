@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,6 +109,9 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.detail_logo_content_description
 import nuvio.composeapp.generated.resources.hero_add_to_library
 import nuvio.composeapp.generated.resources.hero_mark_unwatched
+import nuvio.composeapp.generated.resources.media_movie
+import nuvio.composeapp.generated.resources.media_series
+import nuvio.composeapp.generated.resources.media_tv
 import nuvio.composeapp.generated.resources.playback_unavailable
 import nuvio.composeapp.generated.resources.random_episode_title
 import nuvio.composeapp.generated.resources.shuffle_stop
@@ -425,9 +429,9 @@ fun DesktopDetailHero(
                         Spacer(modifier = Modifier.height(if (compact) space.s12 else space.s20))
                         DesktopHeroMetaRow(
                             meta = meta,
-                            showOverallRatings = showOverallRatings && !isMdbListActive,
-                            externalRatings = if (isEnhanced && isMdbListActive) meta.externalRatings else emptyList(),
-                            ratingsOnNewLine = isEnhanced,
+                            showOverallRatings = showOverallRatings && !isMdbListActive && !isEnhanced,
+                            externalRatings = emptyList(),
+                            factsLine = isEnhanced,
                         )
                         if (!isEnhanced && isMdbListActive && meta.externalRatings.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
@@ -466,6 +470,29 @@ fun DesktopDetailHero(
                                 ),
                                 color = colorScheme.onSurface,
                             )
+                        }
+                        if (isEnhanced) {
+                            val stripExternal = if (isMdbListActive) meta.externalRatings else emptyList()
+                            val stripImdb = meta.imdbRating
+                                ?.takeIf { raw -> raw.toDoubleOrNull()?.let { it > 0.0 } == true }
+                                ?.takeIf { showOverallRatings && !isMdbListActive }
+                            if (stripExternal.isNotEmpty() || stripImdb != null) {
+                                Spacer(modifier = Modifier.height(if (compact) space.s10 else space.s16))
+                                HorizontalDivider(
+                                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                                    thickness = NuvioTokens.Border.thin,
+                                    color = colorScheme.onBackground.copy(alpha = 0.14f),
+                                )
+                                Spacer(modifier = Modifier.height(if (compact) space.s8 else space.s12))
+                                DesktopHeroMetaRow(
+                                    metaItems = emptyList(),
+                                    ageRating = null,
+                                    imdbRating = stripImdb,
+                                    imdbId = meta.imdbId ?: meta.id,
+                                    externalRatings = stripExternal,
+                                    modifier = Modifier.widthIn(max = 520.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -738,24 +765,64 @@ private fun DesktopHeroMetaRow(
     meta: MetaDetails,
     showOverallRatings: Boolean,
     externalRatings: List<MetaExternalRating>,
-    ratingsOnNewLine: Boolean = false,
+    factsLine: Boolean = false,
 ) {
-    val metaItems = buildList {
-        desktopYearLabel(meta)?.let(::add)
-        desktopSeasonCountLabel(meta)?.let(::add)
-        formatRuntimeForDisplay(meta.runtime)?.let(::add)
+    val isSeries = meta.type.trim().lowercase().let { it == "series" || it == "tv" }
+    val typeLabel = when (meta.type.trim().lowercase()) {
+        "movie" -> stringResource(Res.string.media_movie)
+        "series" -> stringResource(Res.string.media_series)
+        "tv" -> stringResource(Res.string.media_tv)
+        else -> meta.type.replaceFirstChar(Char::uppercase)
     }
     val validImdbRating = meta.imdbRating
         ?.takeIf { raw -> raw.toDoubleOrNull()?.let { it > 0.0 } == true }
     val ratingMedia = remember(meta) { meta.ratingReference() }
     val ratingState by rememberRatingState(ratingMedia)
+    if (factsLine) {
+        // Year · seasons (series) or runtime (movies) · type, then the age-rating badge; genres get their own line.
+        val facts = listOfNotNull(
+            desktopYearRangeLabel(meta, isSeries),
+            if (isSeries) desktopSeasonCountLabel(meta) else formatRuntimeForDisplay(meta.runtime),
+            typeLabel.takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+        val contentColor = MaterialTheme.colorScheme.onBackground
+        Row(
+            modifier = Modifier.heightIn(min = metaBadgeHeight()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
+        ) {
+            if (facts.isNotBlank()) {
+                Text(
+                    text = facts,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = NuvioTokens.Type.bodyLg,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = NuvioTokens.LetterSpacing.none,
+                    ),
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
+            meta.ageRating?.trim()?.takeIf { it.isNotBlank() }?.let {
+                DetailHeroMetaBadge(text = it, contentColor = contentColor)
+            }
+            if (ratingState.isAvailable) {
+                DetailRating(media = ratingMedia, title = meta.name, state = ratingState)
+            }
+        }
+        return
+    }
+    val metaItems = buildList {
+        desktopYearLabel(meta)?.let(::add)
+        desktopSeasonCountLabel(meta)?.let(::add)
+        formatRuntimeForDisplay(meta.runtime)?.let(::add)
+    }
     DesktopHeroMetaRow(
         metaItems = metaItems,
         ageRating = meta.ageRating,
         imdbRating = validImdbRating.takeIf { showOverallRatings },
         imdbId = meta.imdbId ?: meta.id,
         externalRatings = externalRatings,
-        ratingsOnNewLine = ratingsOnNewLine,
         trailingContent = {
             if (ratingState.isAvailable) {
                 DetailRating(
@@ -777,12 +844,10 @@ internal fun DesktopHeroMetaRow(
     modifier: Modifier = Modifier,
     externalRatings: List<MetaExternalRating> = emptyList(),
     trailingContent: @Composable () -> Unit = {},
-    ratingsOnNewLine: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
     val opacity = NuvioTokens.Opacity
-    val hasRatings = externalRatings.isNotEmpty() || imdbRating != null
     val ratings: @Composable () -> Unit = {
         if (externalRatings.isNotEmpty()) {
             DetailRatingsRow(ratings = externalRatings, imdbId = imdbId)
@@ -804,18 +869,6 @@ internal fun DesktopHeroMetaRow(
                 )
             }
         }
-    }
-    if (ratingsOnNewLine && hasRatings) {
-        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space.s10)) {
-            DesktopHeroMetaRow(
-                metaItems = metaItems,
-                ageRating = ageRating,
-                imdbRating = null,
-                trailingContent = trailingContent,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) { ratings() }
-        }
-        return
     }
     Row(
         modifier = modifier,

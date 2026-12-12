@@ -9,17 +9,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -37,6 +40,7 @@ import com.nuvio.app.features.details.components.formatImdbTitleUrl
 import com.nuvio.app.features.details.components.formatOneDecimal
 import com.nuvio.app.features.details.components.imdbRatingBadge
 import com.nuvio.app.features.details.components.ratingBadges
+import com.nuvio.app.features.details.components.metaBadgeHeight
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.home.MetaPreview
@@ -47,6 +51,7 @@ import com.nuvio.app.isDesktop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
+import nuvio.composeapp.generated.resources.media_tv
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -97,7 +102,12 @@ internal fun HomeHeroMetaRows(
     ratingsRowHeight: Dp? = null,
     modifier: Modifier = Modifier,
     showMetadataBadge: Boolean = true,
+    ratingsBelow: Boolean = false,
 ) {
+    if (ratingsBelow) {
+        HomeHeroFactsLine(item = item, showMetadataBadge = showMetadataBadge, modifier = modifier)
+        return
+    }
     val type = item.type.trim().lowercase()
     val isSeries = type == "series" || type == "tv"
     val typeLabel = when (type) {
@@ -204,6 +214,103 @@ internal fun HomeHeroMetaRows(
                 imdbId = imdbId,
                 maxItems = if (isDesktop) Int.MAX_VALUE else HERO_RATINGS_LIMIT,
             )
+        }
+    }
+}
+
+/** Year · runtime (movies) · type, then the age/status badge and the language; every genre on the next line. */
+@Composable
+private fun HomeHeroFactsLine(item: MetaPreview, showMetadataBadge: Boolean, modifier: Modifier) {
+    val type = item.type.trim().lowercase()
+    val isSeries = type == "series" || type == "tv"
+    val typeLabel = when (type) {
+        "movie" -> stringResource(Res.string.media_movie)
+        "series" -> stringResource(Res.string.media_series)
+        "tv" -> stringResource(Res.string.media_tv)
+        else -> item.type.replaceFirstChar(Char::uppercase)
+    }.takeIf { it.isNotBlank() }
+    val facts = listOfNotNull(
+        item.releaseInfo?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay),
+        formatRuntimeForDisplay(item.runtime)?.takeIf { it.isNotBlank() && !isSeries },
+        typeLabel,
+    )
+    val genres = item.genres.filter { it.isNotBlank() }.joinToString(" • ")
+    val status = item.status?.trim()?.takeIf { it.isNotBlank() }
+        ?.let { localizedMediaStatusLabel(it, isSeries).uppercase() }
+    val badges = if (showMetadataBadge) {
+        listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
+    } else {
+        emptyList()
+    }
+    val language = item.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
+    val contentColor = MaterialTheme.colorScheme.onBackground
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Always one badge tall, so a late age/status badge can't push the synopsis down.
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = metaBadgeHeight()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            facts.forEachIndexed { index, fact ->
+                if (index > 0) HeroMetaDot()
+                HeroMetaText(text = fact)
+            }
+            if (badges.isNotEmpty()) {
+                DetailHeroMetaBadge(
+                    text = badges.first(),
+                    secondaryText = badges.getOrNull(1),
+                    contentColor = contentColor,
+                )
+            }
+            language?.let {
+                if (facts.isNotEmpty() || badges.isNotEmpty()) HeroMetaDot()
+                HeroMetaText(text = it)
+            }
+        }
+        // Held open even while empty, so genres that land late can't push the synopsis down either.
+        val genreStyle = MaterialTheme.typography.bodyMedium
+        val genreLineHeight = with(LocalDensity.current) { genreStyle.lineHeight.toDp() }
+        Box(Modifier.heightIn(min = genreLineHeight), contentAlignment = Alignment.CenterStart) {
+            if (genres.isNotBlank()) {
+                Text(
+                    text = genres,
+                    style = genreStyle,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The hero's ratings, on their own line under a hairline below the synopsis. */
+@Composable
+internal fun HomeHeroRatingsStrip(
+    item: MetaPreview,
+    showImdbRating: Boolean,
+    showMdbListRatings: Boolean,
+    rowHeight: Dp,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val heroRatings = item.heroRatings(showImdbRating, showMdbListRatings)
+    val ratings = heroRatings.external.ifEmpty {
+        listOfNotNull(heroRatings.imdb?.toDoubleOrNull()?.let { MetaExternalRating(PROVIDER_IMDB, it) })
+    }
+    if (ratings.isEmpty()) return
+    Column(modifier = modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(if (compact) 6.dp else 16.dp))
+        HorizontalDivider(
+            modifier = Modifier.fillMaxWidth(HeroSynopsisWidthFraction).widthIn(max = HeroSynopsisMaxWidth),
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f),
+        )
+        Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+        Box(Modifier.heightIn(min = rowHeight), contentAlignment = Alignment.CenterStart) {
+            HeroInlineRatings(ratings, item.imdbId ?: extractImdbId(item.id), Modifier)
         }
     }
 }

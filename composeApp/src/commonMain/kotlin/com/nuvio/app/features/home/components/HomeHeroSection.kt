@@ -1009,15 +1009,17 @@ internal fun PersistentHomeHero(
         )
         val typography = MaterialTheme.typography
         val metadataHeight = with(LocalDensity.current) {
-            typography.labelLarge.lineHeight.toDp() +
-                maxOf(typography.labelLarge.lineHeight.toDp(), typography.labelMedium.lineHeight.toDp() + 8.dp) +
-                maxOf(typography.titleSmall.lineHeight.toDp(), 24.dp) + 16.dp
+            // Badge line, genre line, then the ratings strip: spacing, hairline, spacing and the ratings row.
+            typography.labelMedium.lineHeight.toDp() + 10.dp +
+                typography.bodyMedium.lineHeight.toDp() + 8.dp +
+                (if (compact) 13.dp else 29.dp) +
+                maxOf(typography.titleSmall.lineHeight.toDp(), 24.dp) + 4.dp
         }
         val descriptionHeight = with(LocalDensity.current) {
             if (minimal) 0.dp else NuvioTokens.LineHeight.bodyLg.toDp() * desktopHeroDescriptionLines(compact, short)
         }
         val contentHeight = desktopHeroLogoHeight(layout, compact) + metadataHeight + descriptionHeight +
-            (if (compact) 8.dp else NuvioTokens.Space.s12 + NuvioTokens.Space.s16)
+            (if (compact) 8.dp else NuvioTokens.Space.s20 + NuvioTokens.Space.s24)
         val verticalPadding = layout.contentVerticalPadding
         val top = (maxHeight - verticalPadding - contentHeight).coerceAtLeast(verticalPadding)
         Box(
@@ -1303,7 +1305,7 @@ private fun DesktopHeroContentBlock(
             DesktopHeroTitle(item.name, compact, maxLines = if (compact) 1 else 3)
         }
 
-        Spacer(modifier = Modifier.height(if (compact) 4.dp else NuvioTokens.Space.s12))
+        Spacer(modifier = Modifier.height(if (compact) 4.dp else NuvioTokens.Space.s20))
         val description = item.description?.takeIf { showDescription && it.isNotBlank() }
         if (persistentDetailsClickModifier != null) {
             val ratingsRowHeight = with(LocalDensity.current) {
@@ -1323,6 +1325,7 @@ private fun DesktopHeroContentBlock(
                     showMdbListRatings = showMdbListRatings,
                     ratingsRowHeight = ratingsRowHeight,
                     showMetadataBadge = badge,
+                    ratingsBelow = true,
                 )
             }
             AnimatedContent(
@@ -1333,6 +1336,20 @@ private fun DesktopHeroContentBlock(
                 if (text != null) {
                     Column { DesktopHeroDescription(text, compact, short, persistentDetailsClickModifier) }
                 }
+            }
+            AnimatedContent(
+                targetState = item,
+                contentKey = { it.copy(logo = null, description = null) },
+                transitionSpec = { fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2)) },
+                label = "Hero ratings",
+            ) { shown ->
+                HomeHeroRatingsStrip(
+                    item = shown,
+                    showImdbRating = showImdbRating,
+                    showMdbListRatings = showMdbListRatings,
+                    rowHeight = ratingsRowHeight,
+                    compact = compact,
+                )
             }
         } else {
             HomeHeroMetaRows(
@@ -1384,15 +1401,14 @@ private const val HeroLateDetailFadeMs = 220
 
 @Composable
 private fun DesktopHeroDescription(description: String, compact: Boolean, short: Boolean, clickModifier: Modifier?) {
-    Spacer(modifier = Modifier.height(if (compact) NuvioTokens.Space.s4 else NuvioTokens.Space.s6))
+    Spacer(modifier = Modifier.height(if (compact) NuvioTokens.Space.s4 else NuvioTokens.Space.s14))
     Text(
         text = description,
-        // 520dp matches the details/streams synopsis cap.
-        modifier = Modifier.fillMaxWidth(0.65f).widthIn(max = 520.dp).then(clickModifier ?: Modifier),
+        modifier = Modifier.fillMaxWidth(HeroSynopsisWidthFraction).widthIn(max = HeroSynopsisMaxWidth).then(clickModifier ?: Modifier),
         textAlign = TextAlign.Justify,
         style = MaterialTheme.typography.bodyMedium.copy(
             fontSize = NuvioTokens.Type.bodyMd,
-            lineHeight = NuvioTokens.LineHeight.bodyMd,
+            lineHeight = (NuvioTokens.LineHeight.bodyMd.value + 2f).sp,
             letterSpacing = NuvioTokens.LetterSpacing.none,
         ),
         color = MaterialTheme.colorScheme.onSurface,
@@ -1419,6 +1435,9 @@ private fun DesktopHeroTitle(title: String, compact: Boolean, maxLines: Int, mod
         overflow = TextOverflow.Ellipsis,
     )
 }
+
+internal const val HeroSynopsisWidthFraction = 0.55f
+internal val HeroSynopsisMaxWidth = 440.dp
 
 private fun desktopHeroDescriptionLines(compact: Boolean, short: Boolean): Int =
     if (short) 1 else if (compact) 2 else 4

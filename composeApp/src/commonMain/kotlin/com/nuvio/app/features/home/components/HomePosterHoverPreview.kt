@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.nuvio.app.features.details.components.DetailHeroMetaBadge
 import com.nuvio.app.features.details.components.RatingsRow
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +87,7 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -117,6 +120,9 @@ import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.isDesktop
 import kotlinx.coroutines.delay
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.media_movie
+import nuvio.composeapp.generated.resources.media_series
+import nuvio.composeapp.generated.resources.media_tv
 import nuvio.composeapp.generated.resources.poster_logo_content_description
 import org.jetbrains.compose.resources.stringResource
 
@@ -496,9 +502,10 @@ private fun HomePosterPreviewCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
-                    PreviewMetadataRatings(item, ratingSources)
-                    item.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }?.let { genres ->
+                Spacer(Modifier.height(NuvioTokens.Space.s10))
+                Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10)) {
+                    PreviewFactsLine(item)
+                    item.genres.filter { it.isNotBlank() }.take(3).joinToString(" • ").takeIf { it.isNotBlank() }?.let { genres ->
                         Text(
                             text = genres,
                             style = MaterialTheme.typography.bodyMedium,
@@ -512,10 +519,12 @@ private fun HomePosterPreviewCard(
                             text = description,
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 2,
+                            textAlign = TextAlign.Justify,
+                            maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    PreviewRatingsStrip(item, ratingSources)
                 }
             }
             Row(
@@ -539,9 +548,56 @@ private fun HomePosterPreviewCard(
     }
 }
 
+/** Year · runtime (movies) · type, then the age-rating badge; genres get their own line. */
+@Composable
+private fun PreviewFactsLine(item: MetaPreview) {
+    val type = item.type.trim().lowercase()
+    val isSeries = type == "series" || type == "tv"
+    val typeLabel = when (type) {
+        "movie" -> stringResource(Res.string.media_movie)
+        "series" -> stringResource(Res.string.media_series)
+        "tv" -> stringResource(Res.string.media_tv)
+        else -> item.type.replaceFirstChar(Char::uppercase)
+    }
+    val facts = listOfNotNull(
+        item.releaseInfo?.takeIf { it.isNotBlank() }
+            ?.let { if (isSeries) it.trim() else extractReleaseYearForDisplay(it)?.toString() ?: it },
+        formatRuntimeForDisplay(item.runtime)?.takeIf { it.isNotBlank() && !isSeries },
+        typeLabel.takeIf { it.isNotBlank() },
+    ).joinToString(" • ")
+    val ageRating = item.ageRating?.trim()?.takeIf { it.isNotBlank() }
+    if (facts.isBlank() && ageRating == null) return
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (facts.isNotBlank()) {
+            Text(
+                text = facts,
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        ageRating?.let { DetailHeroMetaBadge(text = it, contentColor = Color.White) }
+    }
+}
+
+/** Ratings under a hairline; enabled source slots are reserved so the card doesn't grow when they land. */
+@Composable
+private fun PreviewRatingsStrip(item: MetaPreview, ratingSources: List<String>) {
+    if (ratingSources.isEmpty() && item.externalRatings.isEmpty() && item.imdbRating.isNullOrBlank()) return
+    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
+        HorizontalDivider(thickness = 1.dp, color = Color.White.copy(alpha = 0.14f))
+        PreviewRatings(item, ratingSources)
+    }
+}
+
 /** Reserve enabled source slots before the request completes, including wrap rows. */
 @Composable
-private fun PreviewMetadataRatings(item: MetaPreview, ratingSources: List<String>) {
+private fun PreviewRatings(item: MetaPreview, ratingSources: List<String>) {
     val reservedRatings = remember(ratingSources) {
         ratingSources.map { source ->
             val maximum = when (source) {
@@ -558,38 +614,21 @@ private fun PreviewMetadataRatings(item: MetaPreview, ratingSources: List<String
             ?.let { listOf(MetaExternalRating(MdbListMetadataService.PROVIDER_IMDB, it)) }
             .orEmpty()
     }
-    val metadata = item.previewMetadataLine()
-    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
-        if (metadata.isNotBlank()) {
-            Text(
-                text = metadata,
-                style = MaterialTheme.typography.labelLarge,
-                color = Color.White.copy(alpha = 0.8f),
-            )
-        }
-        Box(Modifier.fillMaxWidth()) {
-            RatingsRow(
-                ratings = reservedRatings,
-                modifier = Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {},
-                wrap = true,
-                compact = true,
-            )
-            RatingsRow(
-                ratings = ratings,
-                modifier = Modifier.fillMaxWidth(),
-                wrap = true,
-                compact = true,
-            )
-        }
+    Box(Modifier.fillMaxWidth()) {
+        RatingsRow(
+            ratings = reservedRatings,
+            modifier = Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {},
+            wrap = true,
+            compact = true,
+        )
+        RatingsRow(
+            ratings = ratings,
+            modifier = Modifier.fillMaxWidth(),
+            wrap = true,
+            compact = true,
+        )
     }
 }
-
-private fun MetaPreview.previewMetadataLine(): String = buildList {
-    releaseInfo?.takeIf { it.isNotBlank() }?.let { extractReleaseYearForDisplay(it)?.toString() ?: it }
-        ?.takeIf { it.isNotBlank() }?.let(::add)
-    formatRuntimeForDisplay(runtime)?.takeIf { it.isNotBlank() }?.let(::add)
-    ageRating?.takeIf { it.isNotBlank() }?.let(::add)
-}.joinToString(" • ")
 
 private class HomePosterPreviewPositionProvider(
     private val edgeMarginPx: Int,

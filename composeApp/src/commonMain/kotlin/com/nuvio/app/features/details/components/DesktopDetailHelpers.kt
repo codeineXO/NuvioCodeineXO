@@ -30,6 +30,16 @@ internal fun desktopYearLabel(meta: MetaDetails): String? =
         ?.takeIf { it.length >= 4 }
         ?.take(4)
 
+private val YearRangePattern = Regex("""^(\d{4})\s*[-–]\s*(\d{4})?$""")
+
+/** Series keep their run ("2014–2019", "2014–"); everything else shows the start year. */
+internal fun desktopYearRangeLabel(meta: MetaDetails, isSeries: Boolean): String? {
+    val range = meta.releaseInfo?.trim()?.takeIf { isSeries }?.let(YearRangePattern::matchEntire)
+        ?: return desktopYearLabel(meta)
+    val (start, end) = range.destructured
+    return "$start–$end"
+}
+
 internal fun desktopSeasonCountLabel(meta: MetaDetails): String? {
     val seasons = meta.videos.mapNotNull { it.season }.filter { it > 0 }.toSet().size
         .takeIf { it > 0 } ?: meta.seasonCount ?: return null

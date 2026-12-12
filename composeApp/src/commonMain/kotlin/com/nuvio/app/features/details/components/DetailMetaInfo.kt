@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -419,6 +420,12 @@ internal fun DetailHeroMetaBadge(
 
 internal val MetaBadgeShape = RoundedCornerShape(6.dp)
 internal val MetaBadgePadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+
+/** Outer height of a [DetailHeroMetaBadge]: text line, vertical padding and border. */
+@Composable
+internal fun metaBadgeHeight(): Dp = with(LocalDensity.current) {
+    MaterialTheme.typography.labelMedium.lineHeight.toDp()
+} + 8.dp + 2.dp
 
 @Composable
 private fun MetaBadgeText(
