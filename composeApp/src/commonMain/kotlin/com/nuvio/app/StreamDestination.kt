@@ -800,10 +800,9 @@ internal fun StreamDestination(
             videoId = effectiveVideoId,
             parentMetaId = launch.parentMetaId ?: effectiveVideoId,
             parentMetaType = launch.parentMetaType ?: launch.type,
-            torrentInfoHash = stream.p2pInfoHash ?: stream.infoHash,
-            torrentFileIdx = stream.p2pFileIdx ?: stream.fileIdx,
-            torrentFilename = stream.classificationFilename,
-            torrentTrackers = stream.p2pTrackers,
+            // No torrent fields: sourceUrl is a playable HTTP link here, and a torrent hash would
+            // switch the player into P2P mode and wait on the engine forever. The hash for the
+            // active-stream highlight is read from `stream`.
             initialPositionMs = serverResumeMs ?: launch.resumePositionMs ?: 0L,
             initialProgressFraction = launch.resumeProgressFraction.takeIf { serverResumeMs == null },
             subtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, sourceUrl),
@@ -1082,10 +1081,9 @@ internal fun StreamDestination(
             videoId = effectiveVideoId,
             parentMetaId = launch.parentMetaId ?: effectiveVideoId,
             parentMetaType = launch.parentMetaType ?: launch.type,
-            torrentInfoHash = stream.p2pInfoHash ?: stream.infoHash,
-            torrentFileIdx = stream.p2pFileIdx ?: stream.fileIdx,
-            torrentFilename = stream.classificationFilename,
-            torrentTrackers = stream.p2pTrackers,
+            // No torrent fields: sourceUrl is a playable HTTP link here, and a torrent hash would
+            // switch the player into P2P mode and wait on the engine forever. The hash for the
+            // active-stream highlight is read from `stream`.
             initialPositionMs = playbackResume.positionMs ?: 0L,
             initialProgressFraction = playbackResume.progressFraction,
             subtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, sourceUrl),
