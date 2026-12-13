@@ -21,6 +21,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleStorage
 import com.nuvio.app.core.ui.PosterCardStyleRepository
+import com.nuvio.app.core.poster.CustomPosterScreen
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.CustomPosterUrlStorage
 import com.nuvio.app.core.ui.PosterCardStyleStorage
@@ -248,8 +249,9 @@ object ProfileSettingsSync {
                 themeSettings = ThemeSettingsStorage.exportToSyncPayload(),
                 posterCardStyleSettingsPayload = posterSettingsForSync(PosterCardStyleStorage.loadPayload().orEmpty().trim()),
                 customPosterUrlPattern = CustomPosterUrlStorage.loadPattern().orEmpty().trim(),
-                customPosterEnabledScreens = CustomPosterUrlStorage.loadEnabledScreens()
-                    ?.joinToString(",").orEmpty(),
+                customPosterEnabledScreens = CustomPosterScreen.toSyncValue(
+                    CustomPosterUrlStorage.loadEnabledScreens(),
+                ),
                 cardDepthStyleSettingsPayload = CardDepthStyleStorage.loadPayload().orEmpty().trim(),
                 playerSettings = withoutProfileCredentials(
                     PROFILE_PLAYER_SETTINGS_FEATURE,
@@ -292,11 +294,9 @@ object ProfileSettingsSync {
         PosterCardStyleRepository.onProfileChanged()
 
         CustomPosterUrlStorage.savePattern(blob.features.customPosterUrlPattern.ifBlank { null })
-        val remoteScreenKeys = blob.features.customPosterEnabledScreens
-            .takeIf { it.isNotBlank() }
-            ?.split(",")
-            ?.toSet()
-        CustomPosterUrlStorage.saveEnabledScreens(remoteScreenKeys)
+        CustomPosterUrlStorage.saveEnabledScreens(
+            CustomPosterScreen.fromSyncValue(blob.features.customPosterEnabledScreens),
+        )
         CustomPosterUrlRepository.onProfileChanged()
         com.nuvio.app.features.home.HomeRepository.applyCurrentSettings()
 
@@ -403,6 +403,7 @@ object ProfileSettingsSync {
         if (isDesktop) "" else "nav_bar_style=${ThemeSettingsRepository.navBarStyle.value.key}",
         "poster_card_style=${posterSettingsSyncState(PosterCardStyleRepository.uiState.value)}",
         "custom_poster_url=${CustomPosterUrlRepository.pattern.value}",
+        "custom_poster_screens=${CustomPosterScreen.toKeys(CustomPosterUrlRepository.enabledScreens.value).sorted()}",
         "card_depth_style=${CardDepthStyleRepository.uiState.value}",
         "player=${playerSettingsSyncState(PlayerSettingsRepository.uiState.value)}",
         "stream_badges=${StreamBadgeSettingsRepository.uiState.value}",
