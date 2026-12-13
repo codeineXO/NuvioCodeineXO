@@ -142,6 +142,8 @@ internal fun HomeCatalogRail(
                 expandLeft = true,
                 expanded = index == highlightedIndex,
                 showFocus = keyboardActive,
+                // Pointer-only: keyboard navigation skips the catalog rail everywhere it appears.
+                keyboardNavigable = false,
                 barShadow = catalogBarShadow,
                 inactiveBarAlpha = 0.8f,
                 showHoverAndSelection = false,

@@ -28,9 +28,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.RemoteNavigationRole
 import com.nuvio.app.core.ui.detectJellyTabGestures
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.visualNavIndex
+import com.nuvio.app.isDesktop
 
 @Composable
 internal fun JellyNavigationBar(
@@ -42,6 +44,11 @@ internal fun JellyNavigationBar(
     horizontalLabels: Boolean = false,
     iconSize: Dp = if (compactSize) 24.dp else 28.dp,
     surfaceShadowElevation: Dp = 0.dp,
+    navigationRole: RemoteNavigationRole? = if (isDesktop) RemoteNavigationRole.TopBar else null,
+    // False keeps these tabs out of the role's entry lookup (another bar owns that role's entry).
+    navigationEntry: Boolean = true,
+    // Relative tab widths in item order; null keeps equal tabs.
+    cellWeights: List<Float>? = null,
     surface: @Composable BoxScope.() -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -52,7 +59,10 @@ internal fun JellyNavigationBar(
     val isRtl = layoutDirection == LayoutDirection.Rtl
     val selectedIndex = items.indexOfFirst { it.selected }
     val visualSelectedIndex = visualNavIndex(selectedIndex, items.size, isRtl)
-    val motion = remember(items.size, isRtl) { JellyMotion(visualSelectedIndex, items.size) }
+    val visualWeights = if (isRtl) cellWeights?.reversed() else cellWeights
+    val motion = remember(items.size, isRtl) { JellyMotion(visualSelectedIndex, items.size, visualWeights) }
+    // Written before any read below, so the change lands in this same pass.
+    motion.updateWeights(visualWeights)
     val density = LocalDensity.current
     val labelHeight = jellyTabLabelHeight(items, compactSize)
     val currentIsRtl by rememberUpdatedState(isRtl)
@@ -120,7 +130,7 @@ internal fun JellyNavigationBar(
                     Box(
                         Modifier.matchParentSize().drawWithContent {
                             if (selectedIndex >= 0) {
-                                clipPath(jellyPillPath(motion.frame, items.size), ClipOp.Difference) {
+                                clipPath(jellyPillPath(motion.frame, motion.cells), ClipOp.Difference) {
                                     this@drawWithContent.drawContent()
                                 }
                             } else {
@@ -137,7 +147,7 @@ internal fun JellyNavigationBar(
                                 .drawWithContent {
                                     drawJellyPill(
                                         motion.frame,
-                                        items.size,
+                                        motion.cells,
                                         selectedSurface,
                                         accentColor.copy(alpha = accentColor.alpha * glowStrength),
                                     ) { drawContent() }
@@ -146,7 +156,7 @@ internal fun JellyNavigationBar(
                             JellyTabRow(items, labelHeight, labelFraction, motion, active = true, compactSize = compactSize, modifier = Modifier.matchParentSize(), horizontalLabels = horizontalLabels, iconSize = iconSize)
                         }
                     }
-                    JellyTabTargets(items, labelHeight, labelFraction, motion, compactSize, Modifier.matchParentSize(), horizontalLabels, iconSize)
+                    JellyTabTargets(items, labelHeight, labelFraction, motion, compactSize, Modifier.matchParentSize(), horizontalLabels, iconSize, navigationRole, navigationEntry)
                 }
             }
         }

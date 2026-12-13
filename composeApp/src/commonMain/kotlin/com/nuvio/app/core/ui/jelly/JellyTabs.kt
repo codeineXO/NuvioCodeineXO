@@ -102,6 +102,7 @@ internal fun JellyTabRow(
         .then(if (active && !horizontalLabels) Modifier.gradientMask(palette.accentBrush()) else Modifier)
     val iconTint = if (active) Color.White else color
     JellyCellRow(
+        cells = motion.cells,
         modifier = modifier.padding(4.dp).clearAndSetSemantics {},
     ) {
         items.forEach { item ->
@@ -113,7 +114,7 @@ internal fun JellyTabRow(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                JellyTabContent(item.label, labelHeight, labelFraction, compactSize, horizontalLabels, iconSize, color, active) {
+                JellyTabContent(item.label, labelHeight, labelFraction, compactSize, horizontalLabels, iconSize, color, active, hasIcon = item.icon != null || item.drawable != null || item.iconContent != null || item.content != null) {
                     when {
                         item.iconContent != null -> item.iconContent.invoke(iconModifier, iconTint)
                         item.icon != null -> Icon(item.icon, null, iconModifier, tint = iconTint)
@@ -135,9 +136,11 @@ internal fun JellyTabTargets(
     modifier: Modifier,
     horizontalLabels: Boolean = false,
     iconSize: Dp = if (compactSize) 24.dp else 28.dp,
+    navigationRole: RemoteNavigationRole? = if (isDesktop) RemoteNavigationRole.TopBar else null,
+    navigationEntry: Boolean = true,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    JellyCellRow(modifier.padding(horizontal = 4.dp).selectableGroup()) {
+    JellyCellRow(motion.cells, modifier.padding(horizontal = 4.dp).selectableGroup()) {
         items.forEachIndexed { index, item ->
             val visualIndex = visualNavIndex(index, items.size, isRtl)
             val onClick = {
@@ -146,8 +149,8 @@ internal fun JellyTabTargets(
             }
             Box(
                 modifier = Modifier.fillMaxHeight()
-                    .remoteNavigationTarget(role = if (isDesktop) RemoteNavigationRole.TopBar else null,
-                        sidebarEntry = item.selected).selectable(
+                    .remoteNavigationTarget(role = navigationRole,
+                        sidebarEntry = navigationEntry && item.selected).selectable(
                         selected = item.selected,
                         role = Role.Tab,
                         interactionSource = null,
@@ -182,22 +185,27 @@ internal fun JellyTabTargets(
     }
 }
 
-/** Equal-width cells at exact fractional positions, matching the pill math (unlike Row weights, which round per pixel). */
+/** Cells at exact fractional positions from [cells], matching the pill math (unlike Row weights, which round per pixel). */
 @Composable
-private fun JellyCellRow(modifier: Modifier, content: @Composable () -> Unit) {
+private fun JellyCellRow(cells: JellyCells, modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val cell = width.toFloat() / measurables.size.coerceAtLeast(1)
-        val cellPx = cell.roundToInt()
-        val placeables = measurables.map { it.measure(Constraints.fixed(cellPx, height)) }
         val rtl = layoutDirection == LayoutDirection.Rtl
+        val count = measurables.size
+        val geometry = if (cells.count == count) cells else JellyCells(null, count)
+        // Cells are in visual order; RTL lays logical items out from the right.
+        val placed = measurables.mapIndexed { i, measurable ->
+            val visual = if (rtl) count - 1 - i else i
+            val cell = width * geometry.width(visual)
+            val cellPx = cell.roundToInt()
+            val x = width * geometry.start(visual) + (cell - cellPx) / 2f
+            measurable.measure(Constraints.fixed(cellPx, height)) to x
+        }
         layout(width, height) {
-            placeables.forEachIndexed { i, p ->
-                val x = i * cell + (cell - cellPx) / 2f
-                val mirrored = if (rtl) width - x - cellPx else x
-                val ix = floor(mirrored).toInt()
-                p.placeWithLayer(ix, 0) { translationX = mirrored - ix }
+            placed.forEach { (placeable, x) ->
+                val ix = floor(x).toInt()
+                placeable.placeWithLayer(ix, 0) { translationX = x - ix }
             }
         }
     }
@@ -213,6 +221,7 @@ private fun JellyTabContent(
     iconSize: Dp,
     color: Color,
     active: Boolean,
+    hasIcon: Boolean = true,
     icon: @Composable () -> Unit,
 ) {
     val labelStyle = if (horizontal) {
@@ -248,7 +257,10 @@ private fun JellyTabContent(
                 ),
         )
     }
-    if (horizontal) {
+    if (horizontal && !hasIcon) {
+        // Text-only tab: the label alone, centred in its cell.
+        Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { labelContent() }
+    } else if (horizontal) {
         Layout(
             modifier = Modifier.padding(horizontal = 8.dp).clipToBounds(),
             content = {

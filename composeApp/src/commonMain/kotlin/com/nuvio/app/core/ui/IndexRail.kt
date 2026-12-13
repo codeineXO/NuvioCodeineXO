@@ -32,6 +32,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -160,6 +161,8 @@ internal fun IndexRailMark(
     showHoverAndSelection: Boolean = true,
     idleBarWidth: Dp = 16.dp,
     expandActive: Boolean = true,
+    /** False keeps the mark pointer-only: keyboard navigation never lands on it. */
+    keyboardNavigable: Boolean = true,
 ) {
     val tooltip = rememberTooltipState()
     var focused by remember { mutableStateOf(false) }
@@ -214,7 +217,10 @@ internal fun IndexRailMark(
                     showHoverAndSelection = showHoverAndSelection,
                 )
                 .hoverable(interactionSource)
-                .remoteNavigationTarget(shape = tokens.shapes.button, onSelect = onClick)
+                .then(
+                    if (keyboardNavigable) Modifier.remoteNavigationTarget(shape = tokens.shapes.button, onSelect = onClick)
+                    else Modifier.focusProperties { canFocus = false },
+                )
                 .semantics { contentDescription = label; selected = active }
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center,

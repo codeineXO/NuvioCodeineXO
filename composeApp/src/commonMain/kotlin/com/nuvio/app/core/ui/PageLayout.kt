@@ -16,6 +16,15 @@ internal fun desktopTopBarHeight(windowWidth: Dp): Dp = when {
     else -> 48.dp
 }
 
+/**
+ * Compact pill shared by the top bar, the home action pill and the home content type pill:
+ * [desktopTopBarPillInset] shorter than the top bar row and centred on it.
+ */
+internal val desktopTopBarPillInset = 8.dp
+internal val desktopTopBarPillTopPadding = desktopTopBarTopPadding + desktopTopBarPillInset / 2
+
+internal fun desktopTopBarPillHeight(windowWidth: Dp): Dp = desktopTopBarHeight(windowWidth) - desktopTopBarPillInset
+
 internal fun desktopTopBarActionIconSize(windowWidth: Dp): Dp = when {
     windowWidth < 800.dp -> 22.dp
     windowWidth > 1600.dp -> 26.dp

@@ -28,6 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.jelly.JellyNavigationBar
@@ -95,8 +98,26 @@ internal fun DesktopNavigationBar(
             viewportWidth > 1600.dp -> 30.dp
             else -> 28.dp
         }
-        val trackHeight = desktopTopBarHeight(viewportWidth)
-        val trackWidth = ((trackHeight + 64.dp * labelFraction) * items.size + 8.dp).coerceAtMost(maxWidth)
+        // Same compact height as the home pills, centred on the unchanged top bar row.
+        val trackHeight = desktopTopBarPillHeight(viewportWidth)
+        // Each tab grows from an icon-only square to its own icon + label width, so long labels
+        // (Downloads) aren't clipped and short ones don't leave gaps.
+        val measurer = rememberTextMeasurer(cacheSize = items.size)
+        val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+        val density = LocalDensity.current
+        val labels = items.map(FloatingNavigationItem::label)
+        val expandedWidths = remember(labels, labelStyle, density, iconSize, trackHeight) {
+            with(density) {
+                labels.map { label ->
+                    val labelWidth = measurer.measure(label, labelStyle, maxLines = 1).size.width.toDp()
+                    // 16dp content padding + 8dp breathing room, the same 24dp as the home pill.
+                    maxOf(trackHeight, iconSize + 6.dp + labelWidth + 24.dp)
+                }
+            }
+        }
+        val cellWidths = expandedWidths.map { trackHeight + (it - trackHeight) * labelFraction }
+        val cellWeights = cellWidths.map { it.value }
+        val trackWidth = cellWidths.fold(8.dp) { total, cell -> total + cell }.coerceAtMost(maxWidth)
         CompositionLocalProvider(
             LocalRemoteNavigationRole provides RemoteNavigationRole.TopBar,
             LocalRemoteRoute provides navigationRoute,
@@ -108,7 +129,8 @@ internal fun DesktopNavigationBar(
             surfaceShadowElevation = glassElevation.dp,
             horizontalLabels = true,
             iconSize = iconSize,
-            modifier = Modifier.width(trackWidth).height(trackHeight).hoverable(interactionSource),
+            cellWeights = cellWeights,
+            modifier = Modifier.padding(vertical = desktopTopBarPillInset / 2).width(trackWidth).height(trackHeight).hoverable(interactionSource),
         ) {
             val pillShape = RoundedCornerShape(50)
             Box(

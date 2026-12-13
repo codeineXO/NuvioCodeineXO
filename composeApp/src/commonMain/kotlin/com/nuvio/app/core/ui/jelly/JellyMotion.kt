@@ -24,7 +24,15 @@ internal data class JellyFrame(
 )
 
 @Stable
-internal class JellyMotion(initialIndex: Int, count: Int) {
+internal class JellyMotion(initialIndex: Int, count: Int, weights: List<Float>? = null) {
+    // State so width changes (labels expanding) relayout and redraw without resetting the springs.
+    var cells by mutableStateOf(JellyCells(weights, count))
+        private set
+
+    // Compares against the live cells only, so a discarded composition can't leave them stale.
+    fun updateWeights(weights: List<Float>?) {
+        if (weights != cells.weights) cells = JellyCells(weights, cells.count)
+    }
     private val position = JellySpring(initialIndex.coerceAtLeast(0).toDouble(), 1000.0, 1.0)
     private val velocity = JellySpring(0.0, 300.0, 0.5)
     private val press = JellySpring(0.0, 1000.0, 1.0)
@@ -51,7 +59,8 @@ internal class JellyMotion(initialIndex: Int, count: Int) {
     private var height = 64.0
     private var tabCount = count
     private val maxIndex get() = (tabCount - 1).coerceAtLeast(0)
-    private val tabWidth get() = ((width - 8) / tabCount.coerceAtLeast(1)).coerceAtLeast(0.0)
+    private val innerWidth get() = (width - 8).coerceAtLeast(0.0)
+    private val tabWidth get() = innerWidth / tabCount.coerceAtLeast(1)
 
     var dragging = false
         private set
@@ -99,7 +108,8 @@ internal class JellyMotion(initialIndex: Int, count: Int) {
         if (!dragging || tabWidth <= 0) return
         val dx = x.toDouble()
         val dy = y.toDouble()
-        target = (dragStartTarget + dx / tabWidth).coerceIn(0.0, maxIndex.toDouble())
+        val startCenter = cells.centerAt(dragStartTarget.toFloat()).toDouble()
+        target = cells.positionAt((startCenter + dx / innerWidth).toFloat()).toDouble().coerceIn(0.0, maxIndex.toDouble())
         panel.snapTo(dragStartPanel + dx)
         trackY.snapTo(dragStartY + jellyRubberBand(dy, height) * 0.25)
         trackX.snapTo(1 - (abs(dy) / 700).coerceAtMost(1.0) * 0.08)
@@ -153,7 +163,7 @@ internal class JellyMotion(initialIndex: Int, count: Int) {
             !trackPress.isAtRest(1.0) || !glow.isAtRest(0.0)
     }
 
-    private fun indexAt(x: Double): Int = floor((x - 4) / tabWidth).toInt().coerceIn(0, maxIndex)
+    private fun indexAt(x: Double): Int = cells.indexAt(((x - 4) / innerWidth).toFloat()).coerceIn(0, maxIndex)
 
     private fun publish() {
         val speed = velocity.value / 10

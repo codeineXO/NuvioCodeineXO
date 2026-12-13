@@ -98,8 +98,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.nuvio.app.core.ui.desktopTopBarActionIconSize
-import com.nuvio.app.core.ui.desktopTopBarHeight
-import com.nuvio.app.core.ui.desktopTopBarTopPadding
+import com.nuvio.app.core.ui.desktopTopBarPillHeight
+import com.nuvio.app.core.ui.desktopTopBarPillTopPadding
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.fullscreenActionHorizontalInsetForWidth
 import com.nuvio.app.core.ui.isFullscreenActionSupported
@@ -346,8 +346,11 @@ fun HomeScreen(
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }
     }
-    val sectionsMap = remember(homeUiState.sections) {
-        homeUiState.sections.associateBy(HomeCatalogSection::key)
+    val selectedContentType by HomeContentTypeFilter.selected.collectAsStateWithLifecycle()
+    val sectionsMap = remember(homeUiState.sections, selectedContentType) {
+        homeUiState.sections
+            .filter(selectedContentType::matches)
+            .associateBy(HomeCatalogSection::key)
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {
         homeSettingsUiState.items.filter { it.enabled }
@@ -402,6 +405,14 @@ fun HomeScreen(
         addonManifestsLoading = addonManifestsLoading,
         homeCatalogLoading = homeUiState.isLoading,
     )
+    // Shown only with the catalog rows, i.e. the last branch of the list below.
+    val showContentTypeSelector = !isInitialHomeContentLoading &&
+        (hasActiveAddons || hasServerLibraries || hasRenderableCollectionRows) &&
+        !(
+            homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
+                (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows) &&
+                !hasRenderableCollectionRows
+            )
 
     val auraBackgroundEnabled by com.nuvio.app.features.settings.ThemeSettingsRepository.auraBackgroundEnabled.collectAsStateWithLifecycle()
     // Sample the rendered viewport, not the independently captured hero artwork.
@@ -933,6 +944,26 @@ fun HomeScreen(
                             }
                         }
 
+                        // A content type filter that matches none of the enabled catalog rows.
+                        val filterMatchesNoRows = selectedContentType != HomeContentType.All &&
+                            !homeUiState.isLoading &&
+                            keyedEnabledHomeItems.none { keyed ->
+                                !keyed.value.isCollection && sectionsMap[keyed.value.key]?.items?.isNotEmpty() == true
+                            }
+                        if (filterMatchesNoRows) {
+                            item(key = "home_type_filter_empty", contentType = "empty") {
+                                HomeEmptyStateCard(
+                                    modifier = Modifier.padding(start = sidebarContentInset).padding(
+                                        horizontal = if (isDesktop) effectivePosterSectionPadding else 16.dp,
+                                    ),
+                                    title = stringResource(Res.string.home_empty_type_filter_title),
+                                    message = stringResource(Res.string.home_empty_type_filter_message),
+                                    actionLabel = stringResource(Res.string.home_empty_type_filter_action),
+                                    onActionClick = { HomeContentTypeFilter.select(HomeContentType.All) },
+                                )
+                            }
+                        }
+
                         if (homeUiState.isLoading) {
                             item(key = "home_loading_more_catalogs", contentType = "skeleton") {
                                 HomeSkeletonRow(
@@ -951,12 +982,11 @@ fun HomeScreen(
             val space = NuvioTokens.Space
             val colorScheme = MaterialTheme.colorScheme
             val actionHorizontalInset = fullscreenActionHorizontalInsetForWidth(maxWidth.value)
-            // Compact actions, kept vertically centered on the desktop top bar.
-            val desktopActionShrink = 8.dp
-            val desktopButtonSize = desktopTopBarHeight(maxWidth) - desktopActionShrink
+            // Compact actions, the same pill height as the top bar and centred on its row.
+            val desktopButtonSize = desktopTopBarPillHeight(maxWidth)
             // One icon box size for every pill action so glyphs read at the same optical size.
             val desktopIconSize = desktopTopBarActionIconSize(maxWidth) - 4.dp
-            val desktopActionTopPadding = desktopTopBarTopPadding + desktopActionShrink / 2
+            val desktopActionTopPadding = desktopTopBarPillTopPadding
             // Mirror the desktop top bar: transparent at the top (always in persistent hero),
             // frosted blur once scrolled in other layouts.
             val topBarActive = isDesktop && topChromePadding != null
@@ -978,6 +1008,29 @@ fun HomeScreen(
             val railHeight = heroTopInset + persistentHeroHeight(maxHeight, heroTopInset, rowReserve = persistentHeroRowReserve()) -
                 statusBarTop - desktopActionTopPadding - desktopButtonSize - railGap * 2 -
                 (if (persistentHero) persistentHeroTrailerPillReserve() else 0.dp)
+            if (showContentTypeSelector) {
+                // Pinned content type pill: a jelly bar on the top bar's row, at the opposite edge to the action pill.
+                val selectorStartInset = sidebarContentInset + if (isDesktop) space.s16 else actionHorizontalInset
+                ImmersiveChromeHost(Modifier.align(Alignment.TopStart)) {
+                    HomeContentTypeSelector(
+                        // Keep to the left half so it never runs under the action pill on narrow windows.
+                        maxWidth = (maxWidth / 2 - selectorStartInset - space.s16).coerceAtLeast(0.dp),
+                        selected = selectedContentType,
+                        onSelect = HomeContentTypeFilter::select,
+                        isTopBarActive = topBarActive,
+                        isScrolledAwayFromTop = topBarScrolled,
+                        keepTransparentOnScroll = persistentHero,
+                        hazeState = fullscreenBackdropState,
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(
+                                top = if (isDesktop) desktopActionTopPadding
+                                    else if (showHeroSlot) space.s32 else (topChromePadding ?: space.s32),
+                                start = selectorStartInset,
+                            ),
+                    )
+                }
+            }
             // The action pill and catalog rail step aside with the rest of the chrome while a hero trailer plays.
             ImmersiveChromeHost(Modifier.align(Alignment.TopEnd)) {
             Column(

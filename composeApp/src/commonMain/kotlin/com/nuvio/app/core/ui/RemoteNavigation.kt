@@ -264,6 +264,20 @@ internal class RemoteNavigationSession {
 
     fun moveFocus(route: Any, direction: FocusDirection, manager: FocusManager, sourceOverride: RemoteFocusTarget? = null): Boolean {
         val source = sourceOverride ?: focusedTarget ?: targets.firstOrNull { it.route == route && (it.initialFocus || it.identity == rememberedFocus[route]) }
+        if (direction != FocusDirection.Up) return moveFocusFrom(source, route, direction, manager)
+        // Nothing sits above the top bar row: a held Up stays on the tab it reached.
+        if (source?.role == RemoteNavigationRole.TopBar) return true
+        val moved = moveFocusFrom(source, route, direction, manager)
+        // Entering the top bar row from below always lands on its entry (the selected top bar tab),
+        // never on whichever tab sits above the source, such as the home content type pill.
+        val landed = focusedTarget
+        if (landed != null && landed !== source && landed.role == RemoteNavigationRole.TopBar && !landed.sidebarEntry) {
+            navigationTarget(landed.route, landed.manager, RemoteNavigationRole.TopBar)?.requester?.requestFocus()
+        }
+        return moved
+    }
+
+    private fun moveFocusFrom(source: RemoteFocusTarget?, route: Any, direction: FocusDirection, manager: FocusManager): Boolean {
         if (source?.role == RemoteNavigationRole.TopBar && direction == FocusDirection.Down) {
             if (focusContent(route)) return true
             if (modalDepth > 0) {
@@ -329,6 +343,23 @@ internal class RemoteNavigationSession {
             }
         }
         val horizontal = direction == FocusDirection.Left || direction == FocusDirection.Right
+        // Top bar rows (the bar and the home content type pill) step to the nearest top bar tab on the
+        // same row; spatial search preferred hero content that overlaps horizontally.
+        if (horizontal && source?.role == RemoteNavigationRole.TopBar) {
+            val origin = source.bounds
+            val next = if (origin == null) null else targets.filter {
+                it !== source && it.route == route && it.manager === manager && it.role == RemoteNavigationRole.TopBar &&
+                    it.bounds?.let { b ->
+                        // Wholly beyond the source edge, so a target nested in a tab (the profile avatar) isn't a step.
+                        b.width > 0 && b.height > 0 && b.bottom > origin.top && b.top < origin.bottom &&
+                            if (direction == FocusDirection.Left) b.right <= origin.left + 1f else b.left >= origin.right - 1f
+                    } == true
+            }.minByOrNull {
+                val b = it.bounds!!
+                if (direction == FocusDirection.Left) origin.left - b.right else b.left - origin.right
+            }
+            if (next?.requester?.requestFocus() == true) return true
+        }
         if (horizontal && source?.verticalOnly == true) return true
         if ((direction == FocusDirection.Up || direction == FocusDirection.Down) && source?.verticalGroup != null) {
             val origin = source.bounds
