@@ -1314,6 +1314,7 @@ private:
         auto failedAt = std::chrono::steady_clock::now();
         unsigned long long failedSerial = 0;
         unsigned long long idleSerial = 0;
+        unsigned long long releasedSerial = 0;
         unsigned long long seenSerial = 0;
         auto lastActivity = std::chrono::steady_clock::now();
         bool loaded = false;
@@ -1434,6 +1435,7 @@ private:
                 // Idle: free the decoder's frames but keep the stream open for the next hover.
                 api.setPropertyString(h, "vid", "no");
                 decoderReleased = true;
+                releasedSerial = seenSerial;
                 continue;
             }
 
@@ -1463,6 +1465,9 @@ private:
                 continue;
             }
             if (decoderReleased && loaded && !seeking) {
+                // Only a hover made after the release brings the decoder back: the last hovered time stays in
+                // wantedMs, and re-answering it would seek (a new range request) every time the idle check fires.
+                if (seenSerial == releasedSerial) continue;
                 // Re-enabling the track queues a refresh seek at the old position; the seek issued right after
                 // (below, since lastMs differs or is reset) replaces it before it can land.
                 api.setPropertyString(h, "vid", "auto");
