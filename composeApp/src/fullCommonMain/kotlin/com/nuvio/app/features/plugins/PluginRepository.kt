@@ -46,7 +46,6 @@ import org.jetbrains.compose.resources.getString
 private data class PluginRow(
     val url: String,
     val name: String? = null,
-    val enabled: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0,
 )
 
@@ -143,15 +142,21 @@ actual object PluginRepository {
                 }
                 .decodeList<PluginRow>()
 
-            val rowsByUrl = rows.associateBy { dedupeManifestUrls(listOf(it.url)).firstOrNull() ?: it.url }
-            val urls = dedupeManifestUrls(rows.map { it.url })
+            val serverUrls = dedupeManifestUrls(rows.map { it.url })
             val existingState = _uiState.value
             val existingReposByUrl = existingState.repositories.associateBy { it.manifestUrl }
+            // Repository order is local-only: known repositories keep their local order and
+            // repositories new to this device follow in server order.
+            val localOrder = existingState.repositories
+                .mapIndexed { index, repo -> repo.manifestUrl to index }
+                .toMap()
+            val urls = serverUrls.sortedBy { url -> localOrder[url] ?: Int.MAX_VALUE }
             val nowEpochMs = currentEpochMillis()
             val nextRepos = urls.map { url ->
                 val existing = existingReposByUrl[url]
-                val row = rowsByUrl[url]
-                val enabled = row?.enabled ?: existing?.enabled ?: true
+                // Repository on/off is local-only: official clients push enabled = true for every
+                // row, so the server value would re-enable repositories disabled here.
+                val enabled = existing?.enabled ?: true
                 if (existing == null) {
                     PluginRepositoryItem(
                         manifestUrl = url,
