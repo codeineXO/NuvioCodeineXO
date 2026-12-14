@@ -652,14 +652,28 @@ internal fun MetaDetailsScreen(
                 Animatable(if (displayedMeta == null && carriedBackdrop != null) 0f else 1f)
             }
             val carriedBackdropRevealing by remember(carriedBackdropReveal) { derivedStateOf { carriedBackdropReveal.value < 1f } }
+            // A carried entry already fades its backdrop here, so the page-wide content reveal skips the backdrop:
+            // stacking both multiplied their slow starts and the overlay crept in late.
+            val carriedEntry = remember(carriedBackdropReveal) { carriedBackdropReveal.value < 1f }
             LaunchedEffect(carriedBackdropReveal, displayedMeta != null) {
                 if (displayedMeta != null && carriedBackdropReveal.value < 1f) {
-                    carriedBackdropReveal.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+                    // Decelerating so the change shows on the first frame, even behind the heavy first composition.
+                    carriedBackdropReveal.animateTo(1f, tween(300, easing = NuvioTokens.Motion.decelerate))
                 }
             }
             val carriedRevealModifier = Modifier.graphicsLayer { alpha = carriedBackdropReveal.value }
             if (carriedBackdrop != null && (displayedMeta == null || carriedBackdropRevealing)) {
-                PersistentHeroBackdrop(carriedBackdrop, Modifier.matchParentSize())
+                BoxWithConstraints(Modifier.matchParentSize()) {
+                    // Same layout test as the loaded page: the enhanced stage takes its flat overlay with the
+                    // navigation fade instead of waiting for meta, so meta's arrival swaps like for like.
+                    val enhancedStage = ((isDesktop && maxWidth >= 1000.dp) || maxWidth >= 720.dp) &&
+                        metaScreenSettingsUiState.episodeCardStyle == MetaEpisodeCardStyle.Enhanced
+                    if (enhancedStage) {
+                        com.nuvio.app.features.details.components.EnhancedCarriedBackdrop(carriedBackdrop, Modifier.fillMaxSize())
+                    } else {
+                        PersistentHeroBackdrop(carriedBackdrop, Modifier.fillMaxSize())
+                    }
+                }
             }
             when {
             displayedMeta == null && requestState?.errorMessage == null -> {
@@ -1635,7 +1649,7 @@ internal fun MetaDetailsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled),
+                            .detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled && !carriedEntry),
                     ) {
                         if (useTabletLayout) {
                             TabletDetailBackdrop(
@@ -1662,7 +1676,11 @@ internal fun MetaDetailsScreen(
                                     heroTrailerFinished = true
                                 },
                             )
-                        } else when (backgroundMode) {
+                        } else if (!useDesktopDetailLayout && !useEnhancedLayout) when (backgroundMode) {
+                            // The desktop backdrop below paints its own opaque page, so these layers are never seen
+                            // once settled. During a carried hero's reveal they fade as a separate layer under the
+                            // half-faded backdrop, and the dominant-colour one popping in 250 ms after meta dims the
+                            // whole screen before the backdrop catches up.
                             MetaScreenBackgroundMode.Normal -> {
                                 Box(
                                     modifier = Modifier
@@ -2413,7 +2431,8 @@ internal fun MetaDetailsScreen(
                         }
                         CompositionLocalProvider(LocalOnBackdrop provides backgroundMode.usesBackdropBackground) {
                             Box(
-                                Modifier.fillMaxSize().zIndex(1f).then(cinemaUiModifier),
+                                Modifier.fillMaxSize().zIndex(1f).then(cinemaUiModifier)
+                                    .detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled && carriedEntry),
                             ) {
                                 CompositionLocalProvider(
                                     LocalSeasonPosterPreview provides seasonPreviewController,

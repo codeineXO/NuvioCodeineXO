@@ -128,6 +128,28 @@ private const val EnhancedDetailArtworkScrimAlpha = 0.60f
 private const val EnhancedLensBlurRadiusDp = 28f
 private const val EnhancedLensExtraScrimAlpha = 0.18f
 
+/**
+ * The enhanced stage drawn from a carried hero's artwork while meta loads: same crop and flat scrim as
+ * [DesktopDetailBackdrop] with removeSideFade, so the overlay is in place before anything else arrives.
+ */
+@Composable
+internal fun EnhancedCarriedBackdrop(artwork: Painter, modifier: Modifier = Modifier) {
+    Box(modifier.navigationGlassSource(zIndex = -1f).background(MaterialTheme.colorScheme.background)) {
+        Image(
+            painter = artwork,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().navigationGlassSource(),
+            alignment = BiasAlignment(0f, DesktopBackdropVerticalBias),
+            contentScale = ContentScale.Crop,
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .navigationGlassSource(zIndex = 0.5f)
+                .background(Color.Black.copy(alpha = EnhancedDetailArtworkScrimAlpha)),
+        )
+    }
+}
+
 @Composable
 internal fun EnhancedDetailPage(
     viewportHeight: Dp,
