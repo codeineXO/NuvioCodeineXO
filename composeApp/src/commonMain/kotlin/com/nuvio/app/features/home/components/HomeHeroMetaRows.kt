@@ -1,6 +1,14 @@
 package com.nuvio.app.features.home.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -103,9 +111,11 @@ internal fun HomeHeroMetaRows(
     modifier: Modifier = Modifier,
     showMetadataBadge: Boolean = true,
     ratingsBelow: Boolean = false,
+    /** Facts that arrive late fade in one by one while the rest slide aside (the persistent home hero). */
+    animateChanges: Boolean = false,
 ) {
     if (ratingsBelow) {
-        HomeHeroFactsLine(item = item, showMetadataBadge = showMetadataBadge, modifier = modifier)
+        HomeHeroFactsLine(item = item, showMetadataBadge = showMetadataBadge, animate = animateChanges, modifier = modifier)
         return
     }
     val type = item.type.trim().lowercase()
@@ -220,7 +230,11 @@ internal fun HomeHeroMetaRows(
 
 /** Year · runtime (movies) · type, then the age/status badge and the language; every genre on the next line. */
 @Composable
-private fun HomeHeroFactsLine(item: MetaPreview, showMetadataBadge: Boolean, modifier: Modifier) {
+private fun HomeHeroFactsLine(item: MetaPreview, showMetadataBadge: Boolean, animate: Boolean, modifier: Modifier) {
+    if (animate) {
+        AnimatedHomeHeroFactsLine(item, showMetadataBadge, modifier)
+        return
+    }
     val type = item.type.trim().lowercase()
     val isSeries = type == "series" || type == "tv"
     val typeLabel = when (type) {
@@ -285,6 +299,119 @@ private fun HomeHeroFactsLine(item: MetaPreview, showMetadataBadge: Boolean, mod
         }
     }
 }
+
+/**
+ * [HomeHeroFactsLine] for the persistent home hero, where facts can land after the title shows. Each fact,
+ * dot, badge and the language is its own keyed item: one that arrives fades in, those after it slide aside,
+ * and what was already there stays fully shown. The genre line fades in place.
+ */
+@Composable
+private fun AnimatedHomeHeroFactsLine(item: MetaPreview, showMetadataBadge: Boolean, modifier: Modifier) {
+    val type = item.type.trim().lowercase()
+    val isSeries = type == "series" || type == "tv"
+    val typeLabel = when (type) {
+        "movie" -> stringResource(Res.string.media_movie)
+        "series" -> stringResource(Res.string.media_series)
+        "tv" -> stringResource(Res.string.media_tv)
+        else -> item.type.replaceFirstChar(Char::uppercase)
+    }.takeIf { it.isNotBlank() }
+    val facts = listOfNotNull(
+        item.releaseInfo?.takeIf { it.isNotBlank() }?.let { "release" to formatReleaseDateForDisplay(it) },
+        formatRuntimeForDisplay(item.runtime)?.takeIf { it.isNotBlank() && !isSeries }?.let { "runtime" to it },
+        typeLabel?.let { "type" to it },
+    )
+    val genres = item.genres.filter { it.isNotBlank() }.joinToString(" • ")
+    val status = item.status?.trim()?.takeIf { it.isNotBlank() }
+        ?.let { localizedMediaStatusLabel(it, isSeries).uppercase() }
+    val badges = if (showMetadataBadge) {
+        listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
+    } else {
+        emptyList()
+    }
+    val language = item.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
+    val contentColor = MaterialTheme.colorScheme.onBackground
+
+    // Keyed by role, so a fact keeps its slot as others arrive; the dot belongs to the item after it.
+    val entries = buildList {
+        facts.forEachIndexed { index, (key, text) ->
+            if (index > 0) add(HeroFactItem("dot:$key", HeroFactKind.Dot))
+            add(HeroFactItem(key, HeroFactKind.Text, text))
+        }
+        if (badges.isNotEmpty()) add(HeroFactItem("badge", HeroFactKind.Badge, badges.first(), badges.getOrNull(1)))
+        language?.let {
+            if (facts.isNotEmpty() || badges.isNotEmpty()) add(HeroFactItem("dot:language", HeroFactKind.Dot))
+            add(HeroFactItem("language", HeroFactKind.Text, it))
+        }
+    }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Always one badge tall, so a late age/status badge can't push the synopsis down.
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().heightIn(min = metaBadgeHeight()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            userScrollEnabled = false,
+        ) {
+            items(entries, key = { it.key }) { entry ->
+                Box(
+                    Modifier.animateItem(
+                        fadeInSpec = tween(HeroFactFadeMs),
+                        placementSpec = tween(HeroFactFadeMs),
+                        fadeOutSpec = tween(HeroFactFadeMs / 2),
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (entry.kind) {
+                        HeroFactKind.Dot -> HeroMetaDot()
+                        HeroFactKind.Text -> HeroMetaText(text = entry.text)
+                        // A status landing after the age rating widens the badge smoothly, revealing it.
+                        HeroFactKind.Badge -> Box(Modifier.animateContentSize(tween(HeroFactFadeMs))) {
+                            DetailHeroMetaBadge(
+                                text = entry.text,
+                                secondaryText = entry.secondary,
+                                contentColor = contentColor,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // Held open even while empty, so genres that land late can't push the synopsis down either.
+        val genreStyle = MaterialTheme.typography.bodyMedium
+        val genreLineHeight = with(LocalDensity.current) { genreStyle.lineHeight.toDp() }
+        AnimatedContent(
+            targetState = genres,
+            modifier = Modifier.heightIn(min = genreLineHeight),
+            contentAlignment = Alignment.CenterStart,
+            transitionSpec = {
+                (fadeIn(tween(HeroFactFadeMs)) togetherWith ExitTransition.KeepUntilTransitionsFinished)
+                    .apply { targetContentZIndex = 1f }
+            },
+            label = "Hero genres",
+        ) { shown ->
+            if (shown.isNotBlank()) {
+                Text(
+                    text = shown,
+                    style = genreStyle,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private enum class HeroFactKind { Dot, Text, Badge }
+
+private data class HeroFactItem(
+    val key: String,
+    val kind: HeroFactKind,
+    val text: String = "",
+    val secondary: String? = null,
+)
+
+private const val HeroFactFadeMs = 220
 
 /** The hero's ratings, on their own line under a hairline below the synopsis. */
 @Composable

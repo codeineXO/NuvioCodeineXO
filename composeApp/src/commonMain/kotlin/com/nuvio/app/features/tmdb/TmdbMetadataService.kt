@@ -3,6 +3,7 @@ package com.nuvio.app.features.tmdb
 import com.nuvio.app.isDesktop
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.storage.BoundedCacheMap
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
@@ -56,6 +57,8 @@ object TmdbMetadataService {
     private val backdropCache = linkedMapOf<String, String?>()
     private val backdropCacheMutex = Mutex()
     private val backdropRequests = Semaphore(4)
+    private val heroMetaCache = BoundedCacheMap<String, MetaDetails>(HERO_META_CACHE_SIZE)
+    private val heroMetaCacheLock = SynchronizedObject()
 
     suspend fun fetchLocalizedBackdrop(id: String, type: String, language: String): String? =
         withContext(Dispatchers.Default) {
@@ -814,6 +817,88 @@ object TmdbMetadataService {
             tmdbId = tmdbId,
             enrichment = enrichment,
         )
+    }
+
+    /**
+     * Just what the persistent home hero shows, in one request: age rating, status, runtime, language,
+     * genres, artwork, trailers and the IMDb id. Each field follows the same TMDB toggle as full enrichment
+     * and is null when its toggle is off. Only successful lookups are cached.
+     */
+    internal suspend fun fetchHeroMeta(
+        type: String,
+        id: String,
+        imdbId: String?,
+        settings: TmdbSettings,
+    ): TmdbHeroAnswer = withContext(Dispatchers.Default) {
+        if (!settings.enabled) return@withContext TmdbHeroAnswer(null)
+        val mediaType = normalizeMetaType(type)
+        val tmdbId = TmdbService.ensureTmdbId(id, mediaType, fallbackImdbId = imdbId)?.toIntOrNull()
+            ?: return@withContext TmdbHeroAnswer(null, unplaceable = true)
+        val language = normalizeTmdbLanguage(settings.language)
+        val cacheKey = listOf(
+            tmdbId, mediaType, language,
+            settings.useArtwork, settings.useBasicInfo, settings.useDetails, settings.useTrailers,
+        ).joinToString(":")
+        synchronized(heroMetaCacheLock) { heroMetaCache[cacheKey] }
+            ?.let { return@withContext TmdbHeroAnswer(it.copy(id = id, type = type)) }
+
+        val append = buildList {
+            if (settings.useDetails) add(if (mediaType == "tv") "content_ratings" else "release_dates")
+            if (settings.useArtwork) add("images")
+            if (settings.useTrailers) add("videos")
+            if (mediaType == "tv") add("external_ids")
+        }
+        val response = fetch<TmdbHeroResponse>(
+            endpoint = "$mediaType/$tmdbId",
+            query = buildMap {
+                put("language", language)
+                if (append.isNotEmpty()) put("append_to_response", append.joinToString(","))
+                if (settings.useArtwork) put("include_image_language", tmdbImageLanguages(language))
+                if (settings.useTrailers) {
+                    put("include_video_language", listOf(language.substringBefore('-'), "en").distinct().joinToString(","))
+                }
+            },
+        ) ?: return@withContext TmdbHeroAnswer(null)
+
+        val basic = settings.useBasicInfo
+        val details = settings.useDetails
+        val artwork = settings.useArtwork
+        val meta = MetaDetails(
+            id = id,
+            type = type,
+            name = listOf(response.title, response.name)
+                .firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotBlank) }
+                ?.takeIf { basic }
+                .orEmpty(),
+            imdbId = (response.imdbId ?: response.externalIds?.imdbId)
+                ?.trim()?.takeIf { it.startsWith("tt", ignoreCase = true) },
+            poster = buildImageUrl(response.posterPath, "w500")?.takeIf { artwork },
+            background = buildImageUrl(response.backdropPath, "w1280")?.takeIf { artwork },
+            logo = response.images?.logos.orEmpty().selectBestLocalizedImagePath(language)
+                ?.let { buildImageUrl(it, "w500") }?.takeIf { artwork },
+            description = response.overview?.trim()?.takeIf { basic && it.isNotBlank() },
+            releaseInfo = (response.releaseDate ?: response.firstAirDate)?.trim()?.takeIf { basic && it.isNotBlank() },
+            imdbRating = response.voteAverage?.takeIf { basic && it > 0.0 }?.formatRating(),
+            genres = if (basic) response.genres.mapNotNull { it.name?.trim()?.takeIf(String::isNotBlank) } else emptyList(),
+            status = response.status?.trim()?.takeIf { details && it.isNotBlank() },
+            ageRating = if (!details) null else if (mediaType == "tv") {
+                response.contentRatings?.results.orEmpty().selectTvAgeRating(language)
+            } else {
+                response.releaseDates?.results.orEmpty().selectMovieAgeRating(language)
+            },
+            runtime = (response.runtime ?: response.episodeRunTime.firstOrNull())
+                ?.takeIf { details && it > 0 }?.formatRuntime(),
+            language = response.originalLanguage?.trim()?.takeIf { details && it.isNotBlank() },
+            trailers = if (settings.useTrailers) {
+                response.videos?.results.orEmpty()
+                    .filter { it.site.equals("YouTube", ignoreCase = true) && !it.key.isNullOrBlank() }
+                    .map { it.toMetaTrailer(seasonNumber = null, displayName = it.name) }
+            } else {
+                emptyList()
+            },
+        )
+        synchronized(heroMetaCacheLock) { heroMetaCache[cacheKey] = meta }
+        TmdbHeroAnswer(meta)
     }
 
     internal fun buildStandaloneMeta(
@@ -2144,6 +2229,43 @@ private data class TmdbTvContentRating(
     @SerialName("iso_3166_1") val iso31661: String? = null,
     val rating: String? = null,
 )
+
+/**
+ * [TmdbMetadataService.fetchHeroMeta]'s result: [meta] when TMDB answered; [unplaceable] when no TMDB id could
+ * be found for the title (an answer, unlike a failed request, where both are unset).
+ */
+internal class TmdbHeroAnswer(val meta: MetaDetails?, val unplaceable: Boolean = false)
+
+/** The details response with the hero's appended sections (see [TmdbMetadataService.fetchHeroMeta]). */
+@Serializable
+private data class TmdbHeroResponse(
+    val title: String? = null,
+    val name: String? = null,
+    val overview: String? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("first_air_date") val firstAirDate: String? = null,
+    val status: String? = null,
+    @SerialName("vote_average") val voteAverage: Double? = null,
+    val runtime: Int? = null,
+    @SerialName("episode_run_time") val episodeRunTime: List<Int> = emptyList(),
+    @SerialName("original_language") val originalLanguage: String? = null,
+    @SerialName("poster_path") val posterPath: String? = null,
+    @SerialName("backdrop_path") val backdropPath: String? = null,
+    val genres: List<TmdbNamedItem> = emptyList(),
+    @SerialName("imdb_id") val imdbId: String? = null,
+    @SerialName("external_ids") val externalIds: TmdbHeroExternalIds? = null,
+    @SerialName("release_dates") val releaseDates: TmdbMovieReleaseDatesResponse? = null,
+    @SerialName("content_ratings") val contentRatings: TmdbTvContentRatingsResponse? = null,
+    val images: TmdbImagesResponse? = null,
+    val videos: TmdbVideosResponse? = null,
+)
+
+@Serializable
+private data class TmdbHeroExternalIds(
+    @SerialName("imdb_id") val imdbId: String? = null,
+)
+
+private const val HERO_META_CACHE_SIZE = 256
 
 @Serializable
 private data class TmdbCompany(

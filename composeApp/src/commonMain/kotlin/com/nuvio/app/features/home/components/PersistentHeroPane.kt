@@ -100,9 +100,14 @@ import com.nuvio.app.core.ui.collectIsRemoteHoveredAsState
 import com.nuvio.app.core.ui.isRemoteKeyboardNavigationActive
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.features.details.MetaTrailer
+import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.LocalPersistentHeroDetailsSource
 import com.nuvio.app.features.details.PersistentHeroDetails
+import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.home.HomeHeroMeta
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.withHeroMeta
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.mdblist.MdbListSettings
@@ -181,9 +186,26 @@ internal data class LoadedHero(
     val backdrop: Painter?,
     val logo: Painter?,
     val metadataReady: Boolean = false,
+    /** The title logo is still being looked up: the title slot stays empty rather than showing text it would swap out. */
+    val titlePending: Boolean = false,
+    /** The fetched metadata behind [item], kept to hand the details page its own merge of it. */
+    val meta: MetaDetails? = null,
 ) {
+    /** A catalog age rating shows at once; otherwise the badge waits for the fetched metadata. */
     val showMetadataBadge: Boolean
-        get() = metadataReady || (!item.ageRating.isNullOrBlank() && !item.status.isNullOrBlank())
+        get() = metadataReady || !item.ageRating.isNullOrBlank()
+
+    /**
+     * What the details page is handed on opening, merged as before this hero kept catalog values first:
+     * fetched genres, runtime, status, age rating, language and IMDb rating win over the catalog's, so the
+     * opening frame matches what the details page then loads.
+     */
+    val detailsItem: MetaPreview
+        get() = meta?.let { item.withHeroMeta(HomeHeroMeta(details = it, ratings = item.externalRatings)) } ?: item
+
+    /** The details page's badge rule, likewise unchanged. */
+    val detailsMetadataBadge: Boolean
+        get() = detailsItem.let { metadataReady || (!it.ageRating.isNullOrBlank() && !it.status.isNullOrBlank()) }
 }
 
 /** Whether the page has stepped aside for a playing trailer. */
@@ -192,6 +214,7 @@ private class PersistentHeroChromeState {
 }
 
 private const val HeroContentGraceMs = 200L
+private const val TitleLogoHoldMs = 700L
 private const val HeroTransitionMs = 240
 private const val ResizeSettleMs = 300L
 /** Recently shown titles kept loaded beside the neighbours, so stepping back is instant. */
@@ -256,12 +279,13 @@ internal fun PersistentHeroPane(
     }
     val detailsSource = LocalPersistentHeroDetailsSource.current
     DisposableEffect(active, pageState, selection, detailsSource) {
-        val captureDisplayed: () -> LoadedHero? = { selection.displayed ?: pageState.handoff }
+        // Shown again on return before anything reloads: a title slot still waiting for its logo shows the text.
+        val captureDisplayed: () -> LoadedHero? = { (selection.displayed ?: pageState.handoff)?.copy(titlePending = false) }
         val capture: (String, String) -> PersistentHeroDetails? = { type, id ->
             val key = "$type:$id"
             val hero = selection.displayed?.takeIf { it.item.stableKey() == key }
                 ?: selection.requested?.item?.takeIf { it.stableKey() == key }?.let { LoadedHero(it, null, null) }
-            hero?.let { PersistentHeroDetails(it.item, it.backdrop, it.logo, it.showMetadataBadge) }
+            hero?.let { PersistentHeroDetails(it.detailsItem, it.backdrop, it.logo, it.detailsMetadataBadge) }
         }
         if (active) {
             pageState.captureDisplayed = captureDisplayed
@@ -352,12 +376,19 @@ internal fun PersistentHeroPane(
             var logo = previous?.logo
             var backdrop = previous?.backdrop
             var metadataReady = previous?.metadataReady == true
+            var titleSettled = previous?.let { !it.titlePending } == true || logo != null
+            var meta = previous?.meta
             var revealed = false
-            fun publish() = selection.publish(request, LoadedHero(item, backdrop, logo, metadataReady))
+            fun publish() = selection.publish(
+                request,
+                LoadedHero(item, backdrop, logo, metadataReady, titlePending = !titleSettled, meta = meta),
+            )
 
             val artwork = async { loader.backdrop(preview, foreground = true) }
             val metadata = launch {
-                item = loader.enrich(preview, foreground = true).copy(
+                val fetched = loader.meta(preview, foreground = true)
+                meta = fetched ?: meta
+                item = (fetched?.let(preview::withPersistentHeroMeta) ?: preview).copy(
                     logo = item.logo,
                     externalRatings = item.externalRatings,
                 )
@@ -371,8 +402,9 @@ internal fun PersistentHeroPane(
                 loader.logo(preview, foreground = true, currentLogo = currentLogo)?.let { (url, painter) ->
                     item = item.copy(logo = url)
                     logo = painter
-                    if (revealed) publish()
                 }
+                titleSettled = true
+                if (revealed) publish()
             }
             val ratings = launch {
                 loader.ratings(preview, foreground = true)?.let {
@@ -387,6 +419,14 @@ internal fun PersistentHeroPane(
             }
             revealed = true
             publish()
+            // A logo still loading gets a moment to land in the empty slot before the title text stands in.
+            if (!titleSettled) {
+                delay(TitleLogoHoldMs)
+                if (!titleSettled) {
+                    titleSettled = true
+                    publish()
+                }
+            }
         }
 
         val navigation = LocalRemoteNavigation.current
@@ -454,6 +494,7 @@ internal fun PersistentHeroPane(
                     key(trailerItem.stableKey()) {
                         PersistentHeroTrailerLayer(
                             item = trailerItem,
+                            trailers = { loader.trailers(trailerItem) },
                             canPlay = trailerCanPlay,
                             delaySeconds = posterStyle.persistentHeroTrailerDelaySeconds,
                             muted = trailerMuted,
@@ -495,6 +536,8 @@ internal fun PersistentHeroPane(
                                 active && displayed.item.stableKey() == displayedHero?.item?.stableKey()
                             },
                             logo = displayed.logo,
+                            titlePending = displayed.titlePending,
+                            animateLateDetails = true,
                             showImdbRating = metaSettings.showOverallRatings,
                             showMdbListRatings = showMdbListRatings,
                             showMetadataBadge = displayed.showMetadataBadge,
@@ -523,7 +566,8 @@ internal fun PersistentHeroPane(
                 val pillItemHasTrailer by produceState(false, pillItem?.stableKey(), trailerSupported) {
                     value = false
                     delay(TrailerCheckSettleMs)
-                    value = trailerSupported && pillItem != null && homePosterHasTrailer(pillItem)
+                    value = trailerSupported && pillItem != null &&
+                        loader.trailers(pillItem)?.let(::selectHeroTrailer) != null
                 }
                 if (active && (pillItemHasTrailer || trailerPlaying)) {
                     TrailerVolumeControl(
@@ -663,6 +707,7 @@ private const val TrailerLookupLeadMs = 1_000L
 @Composable
 private fun PersistentHeroTrailerLayer(
     item: MetaPreview,
+    trailers: suspend () -> List<MetaTrailer>?,
     canPlay: Boolean,
     delaySeconds: Int,
     muted: Boolean,
@@ -680,7 +725,8 @@ private fun PersistentHeroTrailerLayer(
         val start = TimeSource.Monotonic.markNow()
         val totalMs = delaySeconds * 1_000L
         delay((totalMs - TrailerLookupLeadMs).coerceAtLeast(0L))
-        val resolved = source ?: HomeHeroTrailerSources.resolve(item)
+        val resolved = source ?: HomeHeroTrailerSources.cached(item)
+            ?: trailers()?.let { list -> HomeHeroTrailerSources.resolve(item) { list } }
         if (resolved == null) {
             finished = true
             return@LaunchedEffect

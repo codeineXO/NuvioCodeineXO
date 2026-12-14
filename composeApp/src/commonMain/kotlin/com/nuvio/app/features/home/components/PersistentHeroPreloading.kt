@@ -8,20 +8,21 @@ import coil3.request.SuccessResult
 import androidx.compose.ui.graphics.painter.Painter
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
-import com.nuvio.app.features.home.HomeHeroMeta
+import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.home.MetaPreview
-import com.nuvio.app.features.home.fetchHomeHeroDetails
 import com.nuvio.app.features.home.fetchHomeHeroRatings
 import com.nuvio.app.features.home.stableKey
-import com.nuvio.app.features.home.withHeroMeta
 import com.nuvio.app.features.mdblist.MdbListSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 internal data class PersistentHeroTarget(
     val item: MetaPreview,
@@ -74,6 +75,8 @@ internal class PersistentHeroRequests<K, V : Any>(private val scope: CoroutineSc
     private class Request<V>(val result: Deferred<V?>, val speculative: Boolean)
 
     private val requests = mutableMapOf<K, Request<V>>()
+    /** When each key last failed. Preloads skip a key that failed recently; a selected title always tries. */
+    private val failedAt = mutableMapOf<K, TimeSource.Monotonic.ValueTimeMark>()
 
     suspend fun load(key: K, foreground: Boolean, fetch: suspend () -> V?): V? {
         fun start(): Request<V> {
@@ -81,13 +84,27 @@ internal class PersistentHeroRequests<K, V : Any>(private val scope: CoroutineSc
                 .also { requests[key] = it }
         }
 
+        if (!foreground && requests[key] == null && failedRecently(key)) return null
         val request = requests[key] ?: start()
         val result = request.result.await()
-        if (result != null || !foreground || !request.speculative) return result
+        if (result != null) return result.also { failedAt.remove(key) }
+        // A failed request isn't reused: the next call starts over.
+        fail(key, request)
+        if (!foreground || !request.speculative) return null
 
         // A selected title gets a fresh attempt after an unsuccessful speculative load.
-        val retry = requests[key]?.takeUnless { it === request } ?: start()
-        return retry.result.await()
+        val retry = requests[key] ?: start()
+        val retried = retry.result.await()
+        if (retried == null) fail(key, retry) else failedAt.remove(key)
+        return retried
+    }
+
+    private fun failedRecently(key: K): Boolean =
+        failedAt[key]?.let { it.elapsedNow() < SpeculativeFailureHold } == true
+
+    private fun fail(key: K, request: Request<V>) {
+        if (requests[key] === request) requests.remove(key)
+        failedAt[key] = TimeSource.Monotonic.markNow()
     }
 
     fun retain(keep: (K) -> Boolean) {
@@ -99,11 +116,13 @@ internal class PersistentHeroRequests<K, V : Any>(private val scope: CoroutineSc
                 request.result.cancel()
             }
         }
+        // Failures are remembered past retention, so a title leaving and rejoining the neighbours isn't re-asked.
+        failedAt.entries.removeAll { (_, at) -> at.elapsedNow() >= SpeculativeFailureHold }
     }
 }
 
 internal class PersistentHeroLoader(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val context: PlatformContext,
     private val imageLoader: ImageLoader,
     width: Int,
@@ -133,18 +152,45 @@ internal class PersistentHeroLoader(
     private val artwork = PersistentHeroRequests<ArtworkKey, Painter>(scope)
     private val ratings = PersistentHeroRequests<String, List<MetaExternalRating>>(scope)
 
-    private suspend fun details(item: MetaPreview, foreground: Boolean) = details.load(item.stableKey(), foreground) {
-        withTimeoutOrNull(2_500) { fetchHomeHeroDetails(item) }
+    /**
+     * The hero's own light metadata ([fetchPersistentHeroMeta]), shared by every lookup below. A selected
+     * title that fails gets one more try after a short pause; a later selection tries again.
+     */
+    private suspend fun details(item: MetaPreview, foreground: Boolean): MetaDetails? {
+        suspend fun attempt() = details.load(item.stableKey(), foreground) {
+            withTimeoutOrNull(HeroMetaTimeoutMs) { fetchPersistentHeroMeta(item) }
+        }
+        return attempt() ?: if (foreground) {
+            delay(HeroMetaRetryDelayMs)
+            attempt()
+        } else {
+            null
+        }
     }
 
-    suspend fun enrich(item: MetaPreview, foreground: Boolean): MetaPreview {
-        val meta = details(item, foreground)
-        return item.withHeroMeta(HomeHeroMeta(meta)).copy(
-            banner = item.banner.nonBlank() ?: meta?.background.nonBlank() ?: item.landscapePoster.nonBlank(),
-            poster = item.poster.nonBlank() ?: meta?.poster.nonBlank(),
-            description = item.description.nonBlank() ?: meta?.description.nonBlank(),
-        )
+    /** The hero's fetched metadata for [item]; null when nothing could be loaded. */
+    suspend fun meta(item: MetaPreview, foreground: Boolean): MetaDetails? = details(item, foreground)
+
+    /** The title's trailers; null when its metadata couldn't be loaded, so the caller can ask again. */
+    /**
+     * The title's trailers, for the pill and autoplay alike: one shared lookup per title, which asks again a
+     * few times while the metadata keeps failing. Null when it never answered; the next call starts over.
+     */
+    suspend fun trailers(item: MetaPreview): List<MetaTrailer>? {
+        val key = item.stableKey()
+        val lookup = trailerLookups.getOrPut(key) {
+            scope.async {
+                repeat(TrailerLookupRounds) { round ->
+                    details(item, foreground = true)?.let { return@async it.trailers }
+                    if (round < TrailerLookupRounds - 1) delay(TrailerLookupRetryMs)
+                }
+                null
+            }
+        }
+        return lookup.await().also { if (it == null && trailerLookups[key] === lookup) trailerLookups.remove(key) }
     }
+
+    private val trailerLookups = mutableMapOf<String, Deferred<List<MetaTrailer>?>>()
 
     suspend fun backdrop(item: MetaPreview, foreground: Boolean): Painter? = withTimeoutOrNull(2_800) {
         val banner = item.banner.nonBlank() ?: item.landscapePoster.nonBlank()
@@ -182,9 +228,18 @@ internal class PersistentHeroLoader(
 
     suspend fun ratings(item: MetaPreview, foreground: Boolean): List<MetaExternalRating>? {
         val settings = ratingSettings ?: return null
-        return ratings.load(item.stableKey(), foreground) {
-            withTimeoutOrNull(2_500) { fetchHomeHeroRatings(item, settings) { details(item, foreground) } }
+        suspend fun attempt() = ratings.load(item.stableKey(), foreground) {
+            // Titles without an IMDb id wait for the hero metadata to learn it, retry included.
+            withTimeoutOrNull(HeroRatingsTimeoutMs) { fetchHomeHeroRatings(item, settings) { details(item, foreground) } }
                 ?.takeIf { it.isNotEmpty() }
+        }
+        // A failed request reads as "no ratings": a selected title tries once more after a short pause. A title
+        // that truly has none answers the retry from the MDBList cache, without another request.
+        return attempt() ?: if (foreground) {
+            delay(HeroMetaRetryDelayMs)
+            attempt()
+        } else {
+            null
         }
     }
 
@@ -208,12 +263,21 @@ internal class PersistentHeroLoader(
         details.retain { it in titles }
         artwork.retain { it.title in titles }
         ratings.retain { it in titles }
+        trailerLookups.entries.removeAll { (key, lookup) -> (key !in titles).also { if (it) lookup.cancel() } }
     }
 }
 
 internal fun String?.nonBlank(): String? = this?.takeIf { it.isNotBlank() }
 
 private const val PersistentHeroDecodeStepPx = 256
+/** A backstop only: each source inside the lookup has its own, shorter limit. */
+private const val HeroMetaTimeoutMs = 9_000L
+private const val HeroMetaRetryDelayMs = 1_500L
+/** How long a failed preload isn't repeated; selecting the title still tries at once. */
+private val SpeculativeFailureHold = 30.seconds
+private const val HeroRatingsTimeoutMs = 15_000L
+private const val TrailerLookupRounds = 3
+private const val TrailerLookupRetryMs = 4_000L
 
 internal fun persistentHeroDecodeStep(px: Int): Int =
     ((px.coerceAtLeast(1) + PersistentHeroDecodeStepPx - 1) / PersistentHeroDecodeStepPx) * PersistentHeroDecodeStepPx

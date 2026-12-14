@@ -15,6 +15,9 @@ import androidx.compose.animation.core.tween
 import com.nuvio.app.core.ui.rememberImdbLogoPainter
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -107,6 +110,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.format.extractReleaseYearForDisplay
 import com.nuvio.app.features.details.formatRuntimeForDisplay
+import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.core.ui.isFullscreenActionSupported
 import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.ScreenActivityEffect
@@ -514,9 +518,17 @@ internal object HomeHeroTrailerSources {
         return source
     }
 
-    suspend fun resolve(item: MetaPreview): TrailerPlaybackSource? {
+    /** [trailers] supplies the title's trailer list (the persistent hero's own); otherwise its full meta is used. */
+    suspend fun resolve(
+        item: MetaPreview,
+        trailers: (suspend () -> List<MetaTrailer>)? = null,
+    ): TrailerPlaybackSource? {
         cached(item)?.let { return it }
-        val resolved = resolveHomePosterHoverTrailerPlaybackSource(item) ?: return null
+        val resolved = if (trailers != null) {
+            resolveHeroTrailerPlaybackSource(trailers())
+        } else {
+            resolveHomePosterHoverTrailerPlaybackSource(item)
+        } ?: return null
         entries[key(item)] = TimeSource.Monotonic.markNow() to resolved
         return resolved
     }
@@ -990,6 +1002,9 @@ internal fun PersistentHomeHero(
     showMdbListRatings: Boolean,
     modifier: Modifier = Modifier,
     showMetadataBadge: Boolean = true,
+    titlePending: Boolean = false,
+    /** Home's live hero: late details animate in. Off for other callers, such as the details page's opening frame. */
+    animateLateDetails: Boolean = false,
 ) {
     val detailsClickModifier = if (onDetailsClick != null) {
         Modifier
@@ -1040,6 +1055,8 @@ internal fun PersistentHomeHero(
                 compact = compact,
                 short = short,
                 showDescription = !minimal,
+                persistentTitlePending = titlePending,
+                persistentHomeHero = animateLateDetails,
             )
         }
     }
@@ -1253,9 +1270,14 @@ private fun DesktopHeroContentBlock(
     compact: Boolean = false,
     short: Boolean = false,
     showDescription: Boolean = true,
+    persistentTitlePending: Boolean = false,
+    /** Home's persistent hero, as opposed to Shuffle's result, which keeps its own transitions. */
+    persistentHomeHero: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val persistentLogo = titleLogoOrNull(persistentLogo)
+    // With title logos off the text shows at once; nothing is pending.
+    val titlePending = titleLogoOrNull(persistentTitlePending) == true
     var logoLoadError by remember(item.type, item.id, item.logo) {
         mutableStateOf(false)
     }
@@ -1284,15 +1306,18 @@ private fun DesktopHeroContentBlock(
                 contentAlignment = if (persistentDetailsClickModifier != null) Alignment.BottomStart else Alignment.CenterStart,
             ) {
                 if (persistentDetailsClickModifier != null) {
+                    // Empty while the logo is looked up, so a late logo fades in instead of replacing the title text.
                     AnimatedContent(
-                        targetState = persistentLogo,
+                        targetState = persistentLogo to titlePending,
                         modifier = Modifier.fillMaxSize(),
-                        contentKey = { it != null },
+                        contentKey = { (painter, pending) -> if (painter != null) 0 else if (pending) 1 else 2 },
                         transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
                         label = "Hero title logo",
-                    ) { painter ->
+                    ) { (painter, pending) ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
-                            if (painter == null) {
+                            if (painter == null && pending) {
+                                // Reserved by the fixed-height slot.
+                            } else if (painter == null) {
                                 DesktopHeroTitle(
                                     item.name, compact, maxLines = if (compact) 1 else 2,
                                     modifier = persistentDetailsClickModifier,
@@ -1340,26 +1365,42 @@ private fun DesktopHeroContentBlock(
             val ratingsRowHeight = with(LocalDensity.current) {
                 maxOf(MaterialTheme.typography.titleSmall.lineHeight.toDp(), 24.dp) + 4.dp
             }
-            // Details, ratings and badges can land after the title shows: fade them in, never swap.
-            AnimatedContent(
-                targetState = item to showMetadataBadge,
-                contentKey = { (shown, badge) -> shown.copy(logo = null, description = null) to badge },
-                transitionSpec = { fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2)) },
-                label = "Hero metadata",
-            ) { (shown, badge) ->
+            // Details, ratings and badges can land after the title shows. On Home each block changes only when
+            // what it shows changes, and new content fades in without unchanged text dipping; Shuffle's result
+            // keeps the plain cross-fade.
+            if (persistentHomeHero) {
+                // Facts and badges animate one by one: new ones fade in and the rest slide aside.
                 HomeHeroMetaRows(
-                    item = shown,
+                    item = item,
                     isTablet = true,
                     showImdbRating = showImdbRating,
                     showMdbListRatings = showMdbListRatings,
                     ratingsRowHeight = ratingsRowHeight,
-                    showMetadataBadge = badge,
+                    showMetadataBadge = showMetadataBadge,
                     ratingsBelow = true,
+                    animateChanges = true,
                 )
+            } else {
+                AnimatedContent(
+                    targetState = item to showMetadataBadge,
+                    contentKey = { (shown, badge) -> shown.copy(logo = null, description = null) to badge },
+                    transitionSpec = { crossLateDetailFade() },
+                    label = "Hero metadata",
+                ) { (shown, badge) ->
+                    HomeHeroMetaRows(
+                        item = shown,
+                        isTablet = true,
+                        showImdbRating = showImdbRating,
+                        showMdbListRatings = showMdbListRatings,
+                        ratingsRowHeight = ratingsRowHeight,
+                        showMetadataBadge = badge,
+                        ratingsBelow = true,
+                    )
+                }
             }
             AnimatedContent(
                 targetState = description,
-                transitionSpec = { fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2)) },
+                transitionSpec = { if (persistentHomeHero) lateDetailFade() else crossLateDetailFade() },
                 label = "Hero description",
             ) { text ->
                 if (text != null) {
@@ -1368,8 +1409,11 @@ private fun DesktopHeroContentBlock(
             }
             AnimatedContent(
                 targetState = item,
-                contentKey = { it.copy(logo = null, description = null) },
-                transitionSpec = { fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2)) },
+                contentKey = {
+                    if (persistentHomeHero) listOf(it.externalRatings, it.imdbRating, it.imdbId)
+                    else it.copy(logo = null, description = null)
+                },
+                transitionSpec = { if (persistentHomeHero) lateDetailFade() else crossLateDetailFade() },
                 label = "Hero ratings",
             ) { shown ->
                 HomeHeroRatingsStrip(
@@ -1427,6 +1471,15 @@ private fun DesktopHeroContentBlock(
 }
 
 private const val HeroLateDetailFadeMs = 220
+
+/** The plain cross-fade Shuffle's result keeps. */
+private fun <S> AnimatedContentTransitionScope<S>.crossLateDetailFade(): ContentTransform =
+    fadeIn(tween(HeroLateDetailFadeMs)) togetherWith fadeOut(tween(HeroLateDetailFadeMs / 2))
+
+/** New content fades in on top while the old stays fully shown until it's done: unchanged text never dips. */
+private fun <S> AnimatedContentTransitionScope<S>.lateDetailFade(): ContentTransform =
+    (fadeIn(tween(HeroLateDetailFadeMs)) togetherWith ExitTransition.KeepUntilTransitionsFinished)
+        .apply { targetContentZIndex = 1f }
 
 @Composable
 private fun DesktopHeroDescription(description: String, compact: Boolean, short: Boolean, clickModifier: Modifier?) {

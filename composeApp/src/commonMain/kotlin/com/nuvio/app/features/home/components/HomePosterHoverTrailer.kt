@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.youtubePlaybackUrl
@@ -95,8 +96,12 @@ internal suspend fun resolveHomePosterHoverTrailerPlaybackSource(
 ): TrailerPlaybackSource? {
     val meta = MetaDetailsRepository.peek(type = item.type, id = item.id)
         ?: MetaDetailsRepository.fetch(type = item.type, id = item.id)
-    val trailer = selectHeroTrailer(meta?.trailers.orEmpty())
-        ?: return null
+    return resolveHeroTrailerPlaybackSource(meta?.trailers.orEmpty())
+}
+
+/** The playable stream for the best of [trailers], or null when none is playable. */
+internal suspend fun resolveHeroTrailerPlaybackSource(trailers: List<MetaTrailer>): TrailerPlaybackSource? {
+    val trailer = selectHeroTrailer(trailers) ?: return null
     return try {
         resolvePreferredTrailerPlaybackSource(trailer.youtubePlaybackUrl())
     } catch (cancellation: CancellationException) {
