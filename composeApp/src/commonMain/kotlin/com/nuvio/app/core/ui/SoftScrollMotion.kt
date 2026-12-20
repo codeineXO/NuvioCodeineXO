@@ -164,13 +164,16 @@ internal class SoftWheelScroll(
     private val nestedScrollDispatcher: NestedScrollDispatcher? = null,
     private val reverseScrolling: Boolean = false,
     private val rowAnchors: (() -> List<Int>)? = null,
+    private val orientation: Orientation = Orientation.Vertical,
+    private val carry: DesktopSubPixelCarry? = null,
+    private val scrollDirection: Float = if (reverseScrolling) 1f else -1f,
     private val canOverscroll: (Float) -> Boolean = { false },
 ) {
     private class Target(
         var remaining: Float,
         var velocity: Float = 0f,
         var revealPreviousRow: Boolean = false,
-        /** Snap mode: the next frame starts a fresh eased segment toward [remaining]. */
+        /** Snap or wheel mode: the next frame starts a fresh eased segment toward [remaining]. */
         var restart: Boolean = true,
     )
     private var job: Job? = null
@@ -178,6 +181,7 @@ internal class SoftWheelScroll(
 
     fun cancel() {
         job?.cancel()
+        carry?.pending = 0f
     }
 
     fun canScrollBy(delta: Float): Boolean = delta.isFinite() && delta != 0f &&
@@ -203,9 +207,11 @@ internal class SoftWheelScroll(
             }
             if (current.remaining * delta < 0f) {
                 current.remaining = delta
+                current.velocity = 0f
             } else {
                 current.remaining += delta
             }
+            current.restart = true
             return
         }
         val rowOffset = rowAnchors?.invoke()?.let { verticalRowSnapOffset(it, delta) }
@@ -217,11 +223,28 @@ internal class SoftWheelScroll(
                 // A new arrow/navigation action may interrupt the glide; direct dragging
                 // retains the higher UserInput priority.
                 state.scroll(MutatePriority.Default) {
-                    val direction = if (reverseScrolling) 1f else -1f
-                    val clock = SmoothedFrameClock()
+                    val timeline = SteadyFrameTimeline()
+                    var previousTime = 0L
                     val glide = EasedGlide()
+                    fun stepScroll(movement: Float): Float = if (carry != null) {
+                        scrollWholePixels(
+                            movement, carry, nestedScrollDispatcher, orientation, scrollDirection,
+                            NestedScrollSource.UserInput,
+                        )
+                    } else {
+                        scrollWithNestedParents(
+                            movement, nestedScrollDispatcher, orientation, scrollDirection,
+                            NestedScrollSource.UserInput,
+                        )
+                    }
                     while (true) {
-                        val seconds = clock.tick(withFrameNanos { it })
+                        val time = timeline.advance(withFrameNanos { it })
+                        val seconds = if (previousTime == 0L) {
+                            (timeline.periodNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
+                        } else {
+                            ((time - previousTime) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                        }
+                        previousTime = time
                         if (next.revealPreviousRow) {
                             val offset = verticalRowSnapOffset(rowAnchors?.invoke().orEmpty(), -1f)
                             if (offset != null) {
@@ -238,7 +261,7 @@ internal class SoftWheelScroll(
                                 ?.takeIf { abs(it - next.remaining) <= 48f && it * next.remaining > 0f }
                                 ?.let { next.remaining = it.toFloat() }
                             if (abs(next.remaining) < 0.5f) {
-                                scrollWithNestedParents(next.remaining, nestedScrollDispatcher, direction = direction)
+                                stepScroll(next.remaining)
                                 break
                             }
                             if (next.restart) {
@@ -248,26 +271,32 @@ internal class SoftWheelScroll(
                             }
                             val movement = glide.step(next.remaining, seconds)
                             next.velocity = glide.velocity
-                            val consumed = scrollWithNestedParents(movement, nestedScrollDispatcher, direction = direction)
+                            val consumed = stepScroll(movement)
                             next.remaining -= consumed
                             if (glide.finished || abs(movement - consumed) > 0.5f) break
                             continue
                         }
-                        if (abs(next.remaining) < 0.5f) {
-                            scrollWithNestedParents(next.remaining, nestedScrollDispatcher, direction = direction)
+                        val settleThreshold = if (carry != null) 0.05f else 0.5f
+                        if (abs(next.remaining) < settleThreshold) {
+                            stepScroll(next.remaining)
                             break
                         }
-                        // First-order ease-out: full speed on the first frame after a notch, so the
-                        // wheel answers at once and fast spins keep up instead of ramping from rest.
-                        val movement = wheelScrollStep(next.remaining, seconds)
-                        val consumed = scrollWithNestedParents(movement, nestedScrollDispatcher, direction = direction)
+                        if (next.restart) {
+                            next.restart = false
+                            glide.velocity = next.velocity
+                            glide.restart(next.remaining, NavigationMotionSettings.profile.wheelGlideSeconds)
+                        }
+                        val movement = glide.step(next.remaining, seconds)
+                        next.velocity = glide.velocity
+                        val consumed = stepScroll(movement)
                         next.remaining -= consumed
-                        if (abs(movement - consumed) > 0.5f) break
+                        if (glide.finished || abs(movement - consumed) > 0.5f) break
                     }
                 }
             } finally {
                 PointerScrollActivity.end()
                 if (target === next) {
+                    carry?.pending = 0f
                     target = null
                     // Wheel bursts have no pointer-up event. Complete their lifecycle
                     // without adding a fling, including interruption and cancellation.

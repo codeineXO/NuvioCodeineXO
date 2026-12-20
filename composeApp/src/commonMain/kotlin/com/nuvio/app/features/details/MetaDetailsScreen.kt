@@ -2441,7 +2441,6 @@ internal fun MetaDetailsScreen(
                                     pageStateHolder.SaveableStateProvider("$type:$id:${if (useEnhancedLayout) "enhanced" else "standard"}") {
                                         NuvioLazyColumn(
                                             state = listState,
-                                            flingBehavior = ScrollableDefaults.flingBehavior(),
                                             modifier = Modifier.then(if (heroTrailerSourceUrl == null) Modifier.navigationGlassSource(zIndex = 1f) else Modifier).remoteNavigationGroup()
                                                 .fillMaxSize()
                                                 .then(if (useEnhancedLayout) Modifier else Modifier.heroStretchOverscroll(heroStretchState)),

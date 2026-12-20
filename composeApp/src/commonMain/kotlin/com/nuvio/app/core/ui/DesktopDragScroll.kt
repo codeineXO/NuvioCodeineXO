@@ -59,10 +59,10 @@ internal class DesktopSubPixelCarry {
     var pending by mutableFloatStateOf(0f)
 }
 
-private fun ScrollScope.scrollWholePixels(
+internal fun ScrollScope.scrollWholePixels(
     delta: Float,
     carry: DesktopSubPixelCarry,
-    dispatcher: NestedScrollDispatcher,
+    dispatcher: NestedScrollDispatcher?,
     orientation: Orientation,
     direction: Float,
     source: NestedScrollSource = NestedScrollSource.UserInput,
@@ -702,17 +702,25 @@ internal fun Modifier.nuvioDesktopDragScroll(
                     }
                 }
             }
-        }.drawWithContent {
-            // A draw-time shift, not a graphics layer: a layer here added a full extra
-            // composite per frame and doubled missed refreshes during flings.
-            val shift = motion.carry.pending * direction
-            if (shift == 0f) {
-                drawContent()
-            } else {
-                translate(left = if (horizontal) shift else 0f, top = if (horizontal) 0f else shift) {
-                    this@drawWithContent.drawContent()
-                }
-            }
+        }.desktopSubPixelCarry(motion.carry, orientation, direction)
+    }
+}
+
+/** Draw-time sub-pixel translation so slow glides do not judder on whole-pixel scroll rounding. */
+internal fun Modifier.desktopSubPixelCarry(
+    carry: DesktopSubPixelCarry,
+    orientation: Orientation,
+    direction: Float,
+): Modifier = drawWithContent {
+    // A draw-time shift, not a graphics layer: a layer here added a full extra
+    // composite per frame and doubled missed refreshes during flings.
+    val shift = carry.pending * direction
+    if (shift == 0f) {
+        drawContent()
+    } else {
+        val horizontal = orientation == Orientation.Horizontal
+        translate(left = if (horizontal) shift else 0f, top = if (horizontal) 0f else shift) {
+            this@drawWithContent.drawContent()
         }
     }
 }

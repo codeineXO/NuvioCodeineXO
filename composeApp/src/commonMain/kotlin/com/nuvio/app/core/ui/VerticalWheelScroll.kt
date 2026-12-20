@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -72,7 +73,7 @@ internal object SoftWheelRegistry {
 }
 
 /** Content wheel step per notch; scrollbar wheel input uses the same value. */
-internal val SoftWheelStep = 100.dp
+internal val SoftWheelStep = 120.dp
 
 /** Reserve native wheel input, then let descendant containers take ownership before scrolling. */
 internal fun Modifier.nuvioVerticalMouseWheelScroll(
@@ -89,8 +90,19 @@ internal fun Modifier.nuvioVerticalMouseWheelScroll(
         val dispatcher = remember { NestedScrollDispatcher() }
         val connection = remember { object : NestedScrollConnection {} }
         val route = remember { SoftWheelRoute() }
-        val wheel = remember(state, scope, reverseScrolling, rowAnchors) {
-            SoftWheelScroll(state, scope, dispatcher, reverseScrolling, rowAnchors) { delta ->
+        val carry = remember { DesktopSubPixelCarry() }
+        val scrollDirection = if (reverseScrolling) 1f else -1f
+        val wheel = remember(state, scope, reverseScrolling, rowAnchors, carry, scrollDirection) {
+            SoftWheelScroll(
+                state = state,
+                scope = scope,
+                nestedScrollDispatcher = dispatcher,
+                reverseScrolling = reverseScrolling,
+                rowAnchors = rowAnchors,
+                orientation = Orientation.Vertical,
+                carry = carry,
+                scrollDirection = scrollDirection,
+            ) { delta ->
                 route.heroStretch?.acceptsWheelOverscroll(state, delta, reverseScrolling) == true
             }
         }
@@ -132,6 +144,7 @@ internal fun Modifier.nuvioVerticalMouseWheelScroll(
                     }
                 }
             }
+            .desktopSubPixelCarry(carry, Orientation.Vertical, scrollDirection)
     }
 }
 
@@ -150,12 +163,22 @@ internal fun Modifier.nuvioHorizontalMouseWheelScroll(
         val dispatcher = remember { NestedScrollDispatcher() }
         val connection = remember { object : NestedScrollConnection {} }
         val route = remember { SoftWheelRoute() }
-        val wheel = remember(state, scope, reverseScrolling) {
-            SoftWheelScroll(state, scope, dispatcher, reverseScrolling)
+        val layoutDirection = LocalLayoutDirection.current
+        val carry = remember { DesktopSubPixelCarry() }
+        val scrollDirection = dragScrollDirection(Orientation.Horizontal, reverseScrolling, layoutDirection)
+        val wheel = remember(state, scope, reverseScrolling, carry, scrollDirection) {
+            SoftWheelScroll(
+                state = state,
+                scope = scope,
+                nestedScrollDispatcher = dispatcher,
+                reverseScrolling = reverseScrolling,
+                orientation = Orientation.Horizontal,
+                carry = carry,
+                scrollDirection = scrollDirection,
+            )
         }
         val density = LocalDensity.current
-        val stepPx = remember(density) { with(density) { 80.dp.toPx() } }
-        val layoutDirection = LocalLayoutDirection.current
+        val stepPx = remember(density) { with(density) { 100.dp.toPx() } }
 
         DisposableEffect(wheel, active) {
             if (!active) wheel.cancel()
@@ -192,5 +215,6 @@ internal fun Modifier.nuvioHorizontalMouseWheelScroll(
                     }
                 }
             }
+            .desktopSubPixelCarry(carry, Orientation.Horizontal, scrollDirection)
     }
 }

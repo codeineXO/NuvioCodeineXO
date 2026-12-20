@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -367,7 +368,18 @@ internal fun Modifier.nuvioPosterRowMouseWheelScroll(
     return composed {
         val horizontalEvents = LocalHorizontalWheelEvents.current
         val scope = rememberCoroutineScope()
-        val wheel = remember(state, scope) { SoftWheelScroll(state, scope) }
+        val layoutDirection = LocalLayoutDirection.current
+        val carry = remember { DesktopSubPixelCarry() }
+        val scrollDirection = dragScrollDirection(Orientation.Horizontal, false, layoutDirection)
+        val wheel = remember(state, scope, carry, scrollDirection) {
+            SoftWheelScroll(
+                state = state,
+                scope = scope,
+                orientation = Orientation.Horizontal,
+                carry = carry,
+                scrollDirection = scrollDirection,
+            )
+        }
         val route = remember { SoftWheelRoute() }
         val active = LocalScreenActive.current
         DisposableEffect(wheel, active) {
@@ -421,6 +433,7 @@ internal fun Modifier.nuvioPosterRowMouseWheelScroll(
                     }
                 }
             }
+            .desktopSubPixelCarry(carry, Orientation.Horizontal, scrollDirection)
     }
 }
 

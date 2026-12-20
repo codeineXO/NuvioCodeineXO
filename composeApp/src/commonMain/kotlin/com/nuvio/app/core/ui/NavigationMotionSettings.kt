@@ -21,6 +21,8 @@ internal data class NavigationMotionProfile(
     val arrowGlideSeconds: Float,
     /** Duration of one snapped vertical row glide (ease-in-out). */
     val snapGlideSeconds: Float,
+    /** Duration of one mouse-wheel / trackpad glide segment (cubic ease-out). */
+    val wheelGlideSeconds: Float,
     val durationScale: Float,
     val scrollStiffness: Float,
     val dragMomentum: Boolean,
@@ -28,8 +30,8 @@ internal data class NavigationMotionProfile(
     fun duration(smoothMillis: Int): Int = (smoothMillis * durationScale).roundToInt().coerceAtLeast(1)
 }
 
-private val smoothMotion = NavigationMotionProfile(28.0, 0.6f, 0.24f, 1f, 200f, true)
-private val snappyMotion = NavigationMotionProfile(64.0, 0.36f, 0.15f, 0.4f, 1_200f, true)
+private val smoothMotion = NavigationMotionProfile(28.0, 0.6f, 0.24f, 0.30f, 1f, 200f, true)
+private val snappyMotion = NavigationMotionProfile(64.0, 0.36f, 0.15f, 0.16f, 0.4f, 1_200f, true)
 internal val NavigationFeel.motionProfile: NavigationMotionProfile
     get() = if (this == NavigationFeel.Smooth) smoothMotion else snappyMotion
 
